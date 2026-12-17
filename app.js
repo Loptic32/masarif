@@ -7,24 +7,28 @@ const pad = n => String(n).padStart(2, '0');
 const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const parseD = s => { const [a, b, c] = s.split('-').map(Number); return new Date(a, b - 1, c); };
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const addMonths = (d, n) => new Date(d.getFullYear(), d.getMonth() + n, d.getDate());
 const todayD = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
 const today = () => ymd(new Date());
 const wkStart = d => addDays(d, -((d.getDay() + 1) % 7)); // الأسبوع يبدأ السبت
 const DAYS = ['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
 const MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
 const fmtDay = d => DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()];
+const fmtDM = d => d.getDate() + ' ' + MONTHS[d.getMonth()];
 const fmtMonth = d => MONTHS[d.getMonth()] + ' ' + d.getFullYear();
 const kd = f => (f / 1000).toLocaleString('en-US', {minimumFractionDigits: 3, maximumFractionDigits: 3});
 const K = f => '<span class="num">' + kd(f) + '</span>';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const WEEKS_PER_MONTH = 30.44 / 7;
 
-// يقبل الأرقام العربية والفاصلة العربية
+// يقبل الأرقام العربية والفاصلة العربية، ويجمع لو انكتب 2.5+1.25
 function parseAmt(s) {
   s = String(s ?? '').replace(/[٠-٩]/g, c => c.charCodeAt(0) - 1632).replace(/[۰-۹]/g, c => c.charCodeAt(0) - 1776)
-    .replace(/[٫,،]/g, '.').replace(/[^\d.]/g, '');
-  const v = parseFloat(s);
-  return isFinite(v) && v > 0 ? Math.round(v * 1000) : 0;
+    .replace(/[٫,،]/g, '.').replace(/[−–]/g, '-').replace(/[^\d.+-]/g, '');
+  const parts = s.match(/[+-]?[^+-]+/g) || [];
+  let t = 0;
+  for (const p of parts) { const v = parseFloat(p); if (isFinite(v)) t += v; }
+  return t > 0 ? Math.round(t * 1000) : 0;
 }
 const amtStr = f => f ? (f / 1000).toFixed(3) : '';
 
@@ -33,26 +37,67 @@ const KEY = 'masarif.v1';
 const PAL = ['#ff4d5e','#ff8a1f','#ffd21f','#a3e635','#2fdc7c','#14b8a6','#1fc8d0','#38bdf8','#4f6bff','#8b5cf6','#c084fc','#ee4fc7','#f472b6','#e8913a','#a16207','#8f9ee6'];
 const DEF = [['أكل ومطاعم','#ff4d5e','w'],['قهوة','#e8913a','w'],['بقالة','#1fc8d0','w'],['بنزين ومواصلات','#ffd21f','w'],
   ['فواتير','#4f6bff','m'],['تسوق','#ee4fc7','m'],['صحة','#2fdc7c','m'],['ترفيه','#ff8a1f','m']];
-const fresh = () => ({v: 1, salary: 0,
+const fresh = () => migrate({v: 1, salary: 0,
   cats: [...DEF.map(([name, color, type], i) => ({id: 'c' + i, name, color, type, limit: 0})), {id: 'other', name: 'أخرى', color: '#8f9ee6', type: 'm', limit: 0}],
   items: [], presets: []});
-const valid = s => s && s.v === 1 && Array.isArray(s.cats) && Array.isArray(s.items) && Array.isArray(s.presets) && s.cats.some(c => c.id === 'other');
+// يحوّل أي نسخة قديمة للشكل الجديد (بدون ما يضيع شي)
+function migrate(s) {
+  if (!s || (s.v !== 1 && s.v !== 2) || !Array.isArray(s.cats) || !Array.isArray(s.items) || !s.cats.some(c => c.id === 'other')) return null;
+  s.v = 2;
+  s.salary = s.salary || 0;
+  s.startDay = Math.min(28, Math.max(1, s.startDay | 0 || 1));
+  s.presets = Array.isArray(s.presets) ? s.presets : [];
+  s.methods = Array.isArray(s.methods) && s.methods.length ? s.methods : [{id: 'cash', name: 'كاش'}, {id: 'knet', name: 'كي نت'}];
+  s.recurring = Array.isArray(s.recurring) ? s.recurring : [];
+  s.annual = Array.isArray(s.annual) ? s.annual : [];
+  s.goals = Array.isArray(s.goals) ? s.goals : [];
+  if (!s.methods.some(m => m.id === s.lastP)) s.lastP = s.methods[0].id;
+  s.listMode = s.listMode === 'list' ? 'list' : 'cal';
+  return s;
+}
 
 let S;
-try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { S = null; }
-if (!valid(S)) S = fresh();
+try { S = migrate(JSON.parse(localStorage.getItem(KEY))); } catch (e) { S = null; }
+if (!S) S = fresh();
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
   catch (e) { toast('ما قدرت أحفظ! تأكد من مساحة الجوال'); }
 }
+save();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
 const cat = id => S.cats.find(c => c.id === id) || S.cats.find(c => c.id === 'other');
+const meth = id => S.methods.find(m => m.id === id);
 const sumBy = (from, to, pred) => S.items.reduce((t, i) => i.d >= from && i.d <= to && (!pred || pred(i)) ? t + i.a : t, 0);
 const byCat = (from, to) => { const m = {}; for (const i of S.items) if (i.d >= from && i.d <= to) m[cat(i.c).id] = (m[cat(i.c).id] || 0) + i.a; return m; };
 const isW = i => cat(i.c).type === 'w';
-const weekLimit = () => S.cats.reduce((t, c) => c.type === 'w' ? t + c.limit : t, 0);
+
+/* ---------- periods ---------- */
+// الشهر يبدأ من يوم المعاش
+function perStart(d) { const s = S.startDay; return d.getDate() >= s ? new Date(d.getFullYear(), d.getMonth(), s) : new Date(d.getFullYear(), d.getMonth() - 1, s); }
+function perOf(off) { const a = addMonths(perStart(todayD()), off); return [a, addDays(addMonths(a, 1), -1)]; }
+const perLabel = ([a, b]) => S.startDay === 1 ? fmtMonth(a) : fmtDM(a) + ' – ' + fmtDM(b);
+const perShort = ([a, b]) => MONTHS[(S.startDay === 1 ? a : b).getMonth()];
+// بداية ونهاية الفترة (أسبوع أو شهر) اللي فيها تاريخ معين
+const spanOf = (type, d) => { if (type === 'w') { const a = wkStart(d); return [a, addDays(a, 6)]; } const a = perStart(d); return [a, addDays(addMonths(a, 1), -1)]; };
+const nextSpan = (type, a) => type === 'w' ? addDays(a, 7) : addMonths(a, 1);
+
+// ترحيل الباقي: مجموع (المخصص - المصروف) لكل الفترات من يوم تشغيل الترحيل لين الفترة اللي قبل
+function carry(c, curStart) {
+  if (!c.roll || !c.limit || !c.rollFrom) return 0;
+  let [p] = spanOf(c.type, parseD(c.rollFrom)), t = 0, g = 0;
+  while (p < curStart && g++ < 600) {
+    const e = addDays(nextSpan(c.type, p), -1);
+    t += c.limit - sumBy(ymd(p), ymd(e), i => cat(i.c).id === c.id);
+    p = nextSpan(c.type, p);
+  }
+  return t;
+}
+const effLim = (c, start) => c.limit ? c.limit + carry(c, start) : 0;
+const weekLim = ws => S.cats.reduce((t, c) => c.type === 'w' ? t + effLim(c, ws) : t, 0);
+const annualPer = a => { const t = todayD(); let d = new Date(t.getFullYear(), a.m - 1, a.d); if (d < t) d = new Date(t.getFullYear() + 1, a.m - 1, a.d); const ml = (d.getFullYear() - t.getFullYear()) * 12 + d.getMonth() - t.getMonth(); return {due: d, left: ml, per: Math.ceil(a.a / Math.max(1, ml))}; };
 const monthPlan = () => S.cats.reduce((t, c) => t + (c.type === 'w' ? Math.round(c.limit * WEEKS_PER_MONTH) : c.limit), 0);
+const annualMonthly = () => S.annual.reduce((t, a) => t + Math.round(a.a / 12), 0);
 
 /* ---------- undo + toast ---------- */
 let toastT, undoFn = null;
@@ -92,11 +137,56 @@ function render() {
   ({add: rAdd, list: rList, stats: rStats, prefs: rPrefs})[tab]();
 }
 
-/* ---------- add ---------- */
-let addDate = today(), dateMode = 'today';
+/* ---------- shared bits ---------- */
 function catTiles(sel) {
   return S.cats.map(c => `<button class="cat${c.id === sel ? ' on' : ''}" data-id="${esc(c.id)}" style="--c:${esc(c.color)}">${esc(c.name)}</button>`).join('');
 }
+const payChips = sel => S.methods.map(m => `<button class="pm${m.id === sel ? ' on' : ''}" data-p="${esc(m.id)}">${esc(m.name)}</button>`).join('');
+function itemRow(i) {
+  const c = cat(i.c), m = meth(i.p);
+  return `<button class="row" data-item="${esc(i.id)}"><span class="d"><i class="dot" style="--c:${esc(c.color)}"></i>${esc(c.name)}${i.n ? ' <span class="muted">· ' + esc(i.n) + '</span>' : ''}</span>${m && S.methods.length > 1 ? '<span class="tagm">' + esc(m.name) + '</span>' : ''}${K(i.a)}</button>`;
+}
+document.addEventListener('click', e => {
+  const r = e.target.closest('[data-item]'); if (r) openItem(r.dataset.item);
+});
+
+/* ---------- recurring (مصاريف ثابتة) ---------- */
+function pending() {
+  const t = todayD(), out = [];
+  for (const r of S.recurring) {
+    let [y, m] = r.start.split('-').map(Number); m--;
+    for (let g = 0; g < 24; g++) {
+      const d = new Date(y, m, Math.min(r.day, new Date(y, m + 1, 0).getDate()));
+      if (d > t) break;
+      const key = y + '-' + pad(m + 1);
+      if (!r.done[key]) out.push({r, key, d});
+      if (++m > 11) { m = 0; y++; }
+    }
+  }
+  return out.sort((a, b) => a.d - b.d);
+}
+function rPend() {
+  const p = pending();
+  $('pend').innerHTML = p.map(({r, key, d}) => `<div class="pend" data-r="${esc(r.id)}" data-k="${key}">
+    <div class="ph"><span><b>موعد ${esc(r.name)}</b> <span class="muted">· ${esc(fmtDM(d))}</span></span><i class="dot" style="--c:${esc(cat(r.c).color)}"></i></div>
+    <div class="pr"><label class="pa"><input inputmode="decimal" value="${amtStr(r.a)}" aria-label="المبلغ" autocomplete="off"><span>د.ك</span></label>
+    <button class="pok">سجّله</button><button class="pskip">تخطي</button></div></div>`).join('');
+}
+$('pend').addEventListener('click', e => {
+  const box = e.target.closest('.pend'); if (!box) return;
+  const r = S.recurring.find(x => x.id === box.dataset.r), key = box.dataset.k; if (!r) return;
+  const d = ymd(new Date(+key.slice(0, 4), +key.slice(5) - 1, Math.min(r.day, new Date(+key.slice(0, 4), +key.slice(5), 0).getDate())));
+  if (e.target.closest('.pok')) {
+    const a = parseAmt(box.querySelector('input').value);
+    if (!a) return toast('اكتب مبلغ صحيح');
+    change(() => { S.items.push({id: uid(), a, c: r.c, d, n: r.name, p: r.p, t: Date.now()}); r.done[key] = 1; }, 'تم تسجيل ' + r.name + ' ' + kd(a) + ' د.ك');
+  } else if (e.target.closest('.pskip')) {
+    change(() => { r.done[key] = 2; }, 'تم تخطي ' + r.name + ' لهالشهر');
+  }
+});
+
+/* ---------- add ---------- */
+let addDate = today(), dateMode = 'today';
 function rAdd() {
   if (dateMode === 'today') addDate = today();
   if (dateMode === 'yest') addDate = ymd(addDays(todayD(), -1));
@@ -106,31 +196,29 @@ function rAdd() {
   $('dpick').value = addDate; $('dpick').max = today();
   // شريط الأسبوع
   const ws = wkStart(todayD()), from = ymd(ws), to = ymd(addDays(ws, 6));
-  const L = weekLimit(), sp = sumBy(from, to, isW);
+  const L = weekLim(ws), sp = sumBy(from, to, isW);
   const wk = $('wk');
-  if (L > 0) {
+  if (S.cats.some(c => c.type === 'w' && c.limit)) {
     const left = L - sp;
     wk.className = 'wk' + (left < 0 ? ' over' : '');
-    wk.innerHTML = `<span>${left < 0 ? 'تعديت هالأسبوع بـ ' + K(-left) : 'باقي هالأسبوع ' + K(left)}</span><div class="bar"><i style="width:${Math.min(100, sp / L * 100).toFixed(1)}%"></i></div>`;
+    wk.innerHTML = `<span>${left < 0 ? 'تعديت هالأسبوع بـ ' + K(-left) : 'باقي هالأسبوع ' + K(left)}</span><div class="bar"><i style="width:${L > 0 ? Math.min(100, sp / L * 100).toFixed(1) : 100}%"></i></div>`;
   } else {
     wk.className = 'wk';
     wk.innerHTML = `<span>صرفت هالأسبوع ${K(sumBy(from, to))}</span>`;
   }
+  rPend();
+  $('paym').innerHTML = payChips(S.lastP);
+  $('paym').hidden = S.methods.length < 2;
   $('cats').innerHTML = catTiles();
   $('presets').innerHTML = S.presets.length
     ? S.presets.map(p => `<button data-id="${esc(p.id)}" style="--c:${esc(cat(p.c).color)}">${esc(p.name)} <span class="num">${kd(p.a)}</span></button>`).join('')
     : '<span class="hint">تقدر تضيف اختصارات من الإعدادات</span>';
   const items = S.items.filter(i => i.d === addDate).sort((a, b) => b.t - a.t);
-  const isToday = addDate === today();
-  $('dayTitle').innerHTML = (isToday ? 'مصاريف اليوم' : 'مصاريف ' + esc(fmtDay(parseD(addDate)))) + ' — ' + K(items.reduce((t, i) => t + i.a, 0));
+  $('dayTitle').innerHTML = (addDate === today() ? 'مصاريف اليوم' : 'مصاريف ' + esc(fmtDay(parseD(addDate)))) + ' — ' + K(items.reduce((t, i) => t + i.a, 0));
   $('dayList').innerHTML = items.length ? items.map(itemRow).join('') : '<div class="empty">ما سجلت شي لهاليوم</div>';
 }
-function itemRow(i) {
-  const c = cat(i.c);
-  return `<button class="row" data-item="${esc(i.id)}"><span class="d"><i class="dot" style="--c:${esc(c.color)}"></i>${esc(c.name)}${i.n ? ' <span class="muted">· ' + esc(i.n) + '</span>' : ''}</span>${K(i.a)}</button>`;
-}
 $('dchips').addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return; // "تاريخ ثاني" يفتح التقويم مباشرة (يشتغل على الآيفون والأندرويد)
+  const b = e.target.closest('button'); if (!b) return; // "تاريخ ثاني" يفتح التقويم مباشرة
   dateMode = b.dataset.m; rAdd();
 });
 $('dpick').addEventListener('change', e => {
@@ -139,8 +227,13 @@ $('dpick').addEventListener('change', e => {
   dateMode = addDate === today() ? 'today' : addDate === ymd(addDays(todayD(), -1)) ? 'yest' : 'other';
   rAdd();
 });
+$('paym').addEventListener('click', e => {
+  const b = e.target.closest('[data-p]'); if (!b) return;
+  S.lastP = b.dataset.p; save();
+  for (const x of $('paym').children) x.classList.toggle('on', x === b);
+});
 function addItem(a, c, n) {
-  const it = {id: uid(), a, c, d: addDate, n: n || '', t: Date.now()};
+  const it = {id: uid(), a, c, d: addDate, n: n || '', p: S.lastP, t: Date.now()};
   change(() => S.items.push(it), 'تم حفظ ' + kd(a) + ' د.ك — ' + cat(c).name);
 }
 $('cats').addEventListener('click', e => {
@@ -162,18 +255,18 @@ $('presets').addEventListener('click', e => {
   const p = S.presets.find(x => x.id === b.dataset.id); if (!p) return;
   addItem(p.a, p.c, p.name);
 });
-document.addEventListener('click', e => {
-  const r = e.target.closest('[data-item]'); if (r) openItem(r.dataset.item);
-});
 
-/* ---------- list ---------- */
-let lOff = 0;
+/* ---------- list + calendar ---------- */
+let lOff = 0, calSel = null;
 const monthOf = off => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth() + off, 1); };
 const monthRange = m => [ymd(m), ymd(new Date(m.getFullYear(), m.getMonth() + 1, 0))];
 function rList() {
-  const m = monthOf(lOff), [from, to] = monthRange(m);
+  const m = monthOf(lOff), [from, to] = monthRange(m), cal = S.listMode === 'cal';
+  for (const b of $('lseg').children) b.classList.toggle('on', b.dataset.m === S.listMode);
   $('lMonth').textContent = fmtMonth(m);
   $('lNext').disabled = lOff >= 0;
+  $('cal').hidden = !cal; $('filters').hidden = cal;
+  if (cal) return rCal(m, from, to);
   const sel = $('qc'), cur = sel.value;
   sel.innerHTML = '<option value="">كل الفئات</option>' + S.cats.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
   sel.value = S.cats.some(c => c.id === cur) ? cur : '';
@@ -193,6 +286,33 @@ function rList() {
   }
   $('list').innerHTML = h;
 }
+const shortNum = f => { const v = f / 1000; return v >= 100 ? Math.round(v) + '' : (+v.toFixed(v >= 10 ? 1 : 2)) + ''; };
+function rCal(m, from, to) {
+  const tot = {}, td = today();
+  for (const i of S.items) if (i.d >= from && i.d <= to) tot[i.d] = (tot[i.d] || 0) + i.a;
+  const mx = Math.max(1, ...Object.values(tot));
+  const lead = (m.getDay() + 1) % 7, dim = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
+  if (!calSel || calSel < from || calSel > to) calSel = td >= from && td <= to ? td : null;
+  let h = '<div class="wd">' + ['سبت','أحد','اثنين','ثلاثاء','أربعاء','خميس','جمعة'].map(x => `<span>${x}</span>`).join('') + '</div><div class="grid">';
+  for (let i = 0; i < lead; i++) h += '<span class="cd e"></span>';
+  for (let d = 1; d <= dim; d++) {
+    const k = ymd(new Date(m.getFullYear(), m.getMonth(), d)), v = tot[k] || 0;
+    const lvl = !v ? 0 : v / mx < .34 ? 1 : v / mx < .67 ? 2 : 3;
+    h += `<button class="cd l${lvl}${k === td ? ' today' : ''}${k === calSel ? ' sel' : ''}${k > td ? ' fut' : ''}" data-day="${k}" ${k > td ? 'disabled' : ''}><b>${d}</b>${v ? '<span class="num">' + shortNum(v) + '</span>' : ''}</button>`;
+  }
+  h += '</div>';
+  $('cal').innerHTML = `<div class="calw">${h}</div>`;
+  const total = Object.values(tot).reduce((a, b) => a + b, 0);
+  let l = `<div class="dh"><span>مجموع الشهر</span>${K(total)}</div>`;
+  if (calSel) {
+    const items = S.items.filter(i => i.d === calSel).sort((a, b) => b.t - a.t);
+    l += `<div class="dh"><span>${esc(fmtDay(parseD(calSel)))}</span>${K(tot[calSel] || 0)}</div>` +
+      (items.length ? items.map(itemRow).join('') : '<div class="empty">ما في مصاريف بهاليوم</div>');
+  } else l += '<div class="empty">اضغط على يوم عشان تشوف مصاريفه</div>';
+  $('list').innerHTML = l;
+}
+$('cal').addEventListener('click', e => { const b = e.target.closest('[data-day]'); if (b) { calSel = b.dataset.day; rList(); } });
+$('lseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { S.listMode = b.dataset.m; save(); rList(); } });
 $('lPrev').addEventListener('click', () => { lOff--; rList(); });
 $('lNext').addEventListener('click', () => { if (lOff < 0) { lOff++; rList(); } });
 $('q').addEventListener('input', rList);
@@ -200,16 +320,17 @@ $('qc').addEventListener('change', rList);
 
 /* ---------- stats ---------- */
 let sMode = 'w', wOff = 0, mOff = 0;
-function barRow(c, sp, lim, extra) {
+function barRow(c, sp, lim, cr, extra) {
   let bar = '', note = '';
-  if (lim > 0) {
-    const r = sp / lim, cls = r > 1 ? 'over' : r >= .85 ? 'warn' : '';
+  const crTxt = cr ? ` · <span class="${cr > 0 ? 'good' : 'over'}">${cr > 0 ? '+' + kd(cr) + ' مرحّل' : '−' + kd(-cr) + ' منخصم'} من اللي قبل</span>` : '';
+  if (c.limit) {
+    const r = lim > 0 ? sp / lim : sp > 0 ? 2 : 1, cls = r > 1 ? 'over' : r >= .85 ? 'warn' : '';
     const col = r > 1 ? 'var(--r)' : r >= .85 ? 'var(--y)' : 'var(--t)';
     bar = `<div class="bar"><i style="width:${Math.min(100, r * 100).toFixed(1)}%;--bc:${col}"></i></div>`;
-    note = r > 1 ? `<div class="muted over">تعديت بـ ${K(sp - lim)}</div>`
-      : `<div class="muted ${cls}">باقي ${K(lim - sp)}${r >= .85 ? ' · قربت تخلص' : ''}</div>`;
+    note = sp > lim ? `<div class="muted"><span class="over">تعديت بـ ${K(sp - lim)}</span>${crTxt}</div>`
+      : `<div class="muted"><span class="${cls}">باقي ${K(lim - sp)}${r >= .85 ? ' · قربت تخلص' : ''}</span>${crTxt}</div>`;
   } else note = `<div class="muted">${extra || 'ما حددت مبلغ لهالفئة'}</div>`;
-  return `<div class="bc"><div class="h"><span><i class="dot" style="--c:${esc(c.color)}"></i>${esc(c.name)}</span><span class="amts"><b class="${lim && sp > lim ? 'over' : ''}">${kd(sp)}</b>${lim ? ' <span class="muted">/ ' + kd(lim) + '</span>' : ''}</span></div>${bar}${note}</div>`;
+  return `<div class="bc"><div class="h"><span><i class="dot" style="--c:${esc(c.color)}"></i>${esc(c.name)}</span><span class="amts"><b class="${c.limit && sp > lim ? 'over' : ''}">${kd(sp)}</b>${c.limit ? ' <span class="muted">/ ' + kd(lim) + '</span>' : ''}</span></div>${bar}${note}</div>`;
 }
 function rStats() {
   for (const b of $('seg').children) b.classList.toggle('on', b.dataset.m === sMode);
@@ -219,14 +340,14 @@ function rWeek() {
   const ws = addDays(wkStart(todayD()), wOff * 7), we = addDays(ws, 6), from = ymd(ws), to = ymd(we);
   $('sRange').textContent = ws.getDate() + (ws.getMonth() !== we.getMonth() ? ' ' + MONTHS[ws.getMonth()] : '') + ' – ' + we.getDate() + ' ' + MONTHS[we.getMonth()] + (wOff === 0 ? ' (هالأسبوع)' : '');
   $('sNext').disabled = wOff >= 0;
-  const bc = byCat(from, to), wc = S.cats.filter(c => c.type === 'w'), L = weekLimit();
+  const bc = byCat(from, to), wc = S.cats.filter(c => c.type === 'w'), L = weekLim(ws), hasL = wc.some(c => c.limit);
   const sp = wc.reduce((t, c) => t + (bc[c.id] || 0), 0), all = sumBy(from, to);
   let h = '<div class="hero">';
-  if (L > 0) {
+  if (hasL) {
     const left = L - sp, cur = wOff === 0, daysLeft = cur ? Math.round((we - todayD()) / 864e5) + 1 : 0;
     h += `<div class="muted">${left < 0 ? 'تعديت المخصص هالأسبوع بـ' : cur ? 'باقي لك تصرف هالأسبوع' : 'باقي من مخصص هالأسبوع'}</div>
       <div class="big${left < 0 ? ' neg' : ''}"><span class="num">${kd(Math.abs(left))}</span> <small>د.ك</small></div>
-      <div class="bar"><i style="width:${Math.min(100, sp / L * 100).toFixed(1)}%;--bc:${left < 0 ? 'var(--r)' : 'var(--t)'}"></i></div>
+      <div class="bar"><i style="width:${L > 0 ? Math.min(100, sp / L * 100).toFixed(1) : 100}%;--bc:${left < 0 ? 'var(--r)' : 'var(--t)'}"></i></div>
       <div class="muted">صرفت ${K(sp)} من ${K(L)}${cur ? ' · باقي ' + (daysLeft === 1 ? 'يوم واحد' : daysLeft === 2 ? 'يومين' : daysLeft + ' أيام') : ''}</div>`;
     if (cur && left > 0 && daysLeft > 0) h += `<div class="muted">يعني تقدر تصرف ${K(Math.floor(left / daysLeft))} باليوم</div>`;
   } else {
@@ -234,31 +355,40 @@ function rWeek() {
       <div class="muted">حدد مبالغ للفئات الأسبوعية من الإعدادات عشان تشوف كم باقي لك</div>`;
   }
   h += '</div><div class="lbl">المصاريف الأسبوعية</div>';
-  h += wc.length ? wc.map(c => barRow(c, bc[c.id] || 0, c.limit)).join('') : '<div class="empty">ما في فئات أسبوعية</div>';
+  h += wc.length ? wc.map(c => barRow(c, bc[c.id] || 0, effLim(c, ws), carry(c, ws))).join('') : '<div class="empty">ما في فئات أسبوعية</div>';
   h += `<div class="row"><span>مصاريف شهرية صارت هالأسبوع</span>${K(all - sp)}</div>`;
   h += `<div class="row"><span><b>كل مصاريف الأسبوع</b></span>${K(all)}</div>`;
-  // مقارنة بالأسابيع اللي قبل
   const prev = [];
-  for (let k = 1; k <= 4; k++) { const s = addDays(ws, -7 * k); prev.push([k, sumBy(ymd(s), ymd(addDays(s, 6)), isW)]); }
+  for (let k = 1; k <= 4; k++) { const s = addDays(ws, -7 * k); prev.push([k, sumBy(ymd(s), ymd(addDays(s, 6)), isW), weekLim(s)]); }
   const mx = Math.max(sp, L, ...prev.map(p => p[1]), 1);
   const lab = k => k === 1 ? 'اللي فات' : k === 2 ? 'قبل أسبوعين' : 'قبل ' + k + ' أسابيع';
   h += '<div class="lbl">مقارنة المصاريف الأسبوعية</div><div class="wbars">' +
-    [[0, sp], ...prev].map(([k, v]) => `<div class="wb"><span>${k ? lab(k) : '<b>هالأسبوع</b>'}</span><div class="bar"><i style="width:${(v / mx * 100).toFixed(1)}%;--bc:${L && v > L ? 'var(--r)' : k ? 'var(--b)' : 'var(--t)'}"></i></div><span class="num${L && v > L ? ' over' : ''}">${kd(v)}</span></div>`).join('') + '</div>';
+    [[0, sp, L], ...prev].map(([k, v, l]) => { const ov = hasL && v > l; return `<div class="wb"><span>${k ? lab(k) : '<b>هالأسبوع</b>'}</span><div class="bar"><i style="width:${(v / mx * 100).toFixed(1)}%;--bc:${ov ? 'var(--r)' : k ? 'var(--b)' : 'var(--t)'}"></i></div><span class="num${ov ? ' over' : ''}">${kd(v)}</span></div>`; }).join('') + '</div>';
   $('stats').innerHTML = h;
 }
+function donut(bc, total) {
+  const rows = Object.entries(bc).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  if (!rows.length) return '<div class="empty">ما في مصاريف بهالفترة</div>';
+  let acc = 0;
+  const gap = rows.length > 1 ? 1.2 : 0;
+  const stops = rows.map(([id, v]) => { const s = acc / total * 360; acc += v; const e = acc / total * 360; return `${esc(cat(id).color)} ${s.toFixed(2)}deg ${(e - gap).toFixed(2)}deg,transparent ${(e - gap).toFixed(2)}deg ${e.toFixed(2)}deg`; });
+  const top = rows.slice(0, 5), rest = rows.slice(5).reduce((t, [, v]) => t + v, 0);
+  const lg = (color, name, v) => `<div class="lg"><i class="dot" style="--c:${color}"></i><span>${name}</span>${K(v)}<span class="muted">${Math.round(v / total * 100)}%</span></div>`;
+  return `<div class="donutw"><div class="donut" style="background:conic-gradient(${stops.join(',')})"><div><b class="num">${Math.round(total / 1000)}</b><span>د.ك</span></div></div>
+    <div class="legend">${top.map(([id, v]) => lg(esc(cat(id).color), esc(cat(id).name), v)).join('')}${rest ? lg('#8e99cc', 'الباقي', rest) : ''}</div></div>`;
+}
 function rMonth() {
-  const m = monthOf(mOff), [from, to] = monthRange(m);
-  $('sRange').textContent = fmtMonth(m);
+  const per = perOf(mOff), [a, b] = per, from = ymd(a), to = ymd(b);
+  $('sRange').textContent = perLabel(per);
   $('sNext').disabled = mOff >= 0;
   const bc = byCat(from, to), all = sumBy(from, to);
-  const pm = monthOf(mOff - 1), [pf, pt] = monthRange(pm), prevAll = sumBy(pf, pt);
-  let h = `<div class="hero"><div class="muted">${S.salary ? 'المعاش ' + K(S.salary) + ' · ' : ''}صرفت ${mOff === 0 ? 'هالشهر لين الحين' : 'بهالشهر'}</div>
+  const pp = perOf(mOff - 1), prevAll = sumBy(ymd(pp[0]), ymd(pp[1]));
+  let h = `<div class="hero"><div class="muted">${S.salary ? 'المعاش ' + K(S.salary) + ' · ' : ''}صرفت ${mOff === 0 ? 'لين الحين' : 'بهالشهر'}</div>
     <div class="big"><span class="num">${kd(all)}</span> <small>د.ك</small></div>`;
   if (S.salary) {
     if (mOff === 0) {
-      // المتوقع: الأكبر بين اللي صرفته والمخصص لكل فئة
-      const dim = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
-      const proj = S.cats.reduce((t, c) => { const s = bc[c.id] || 0, lim = c.type === 'w' ? Math.round(c.limit * dim / 7) : c.limit; return t + Math.max(s, lim); }, 0);
+      const days = Math.round((b - a) / 864e5) + 1;
+      const proj = S.cats.reduce((t, c) => { const s = bc[c.id] || 0, lim = c.type === 'w' ? Math.round(c.limit * days / 7) : effLim(c, a); return t + Math.max(s, lim); }, 0);
       const sv = S.salary - proj;
       h += `<div class="muted">المتوقع يتوفر لك آخر الشهر: <b class="num ${sv < 0 ? 'over' : 'good'}">≈ ${kd(sv)}</b></div>`;
     } else {
@@ -266,40 +396,114 @@ function rMonth() {
       h += `<div class="muted">توفر لك: <b class="num ${sv < 0 ? 'over' : 'good'}">${kd(sv)}</b></div>`;
     }
   }
-  h += `<div class="muted">${MONTHS[pm.getMonth()]}: ${K(prevAll)}</div></div>`;
+  h += `<div class="muted">الشهر اللي قبل: ${K(prevAll)}</div></div>`;
+  h += '<div class="lbl">وين راحت فلوسك</div>' + donut(bc, all);
   const mc = S.cats.filter(c => c.type === 'm'), wc = S.cats.filter(c => c.type === 'w');
-  h += '<div class="lbl">المصاريف الشهرية</div>' + (mc.length ? mc.map(c => barRow(c, bc[c.id] || 0, c.limit)).join('') : '<div class="empty">ما في فئات شهرية</div>');
+  h += '<div class="lbl">المصاريف الشهرية</div>' + (mc.length ? mc.map(c => barRow(c, bc[c.id] || 0, effLim(c, a), carry(c, a))).join('') : '<div class="empty">ما في فئات شهرية</div>');
   h += '<div class="lbl">الفئات الأسبوعية بهالشهر</div>' +
-    wc.map(c => barRow(c, bc[c.id] || 0, 0, c.limit ? 'مخصص ' + kd(c.limit) + ' بالأسبوع' : '')).join('');
+    wc.map(c => barRow({...c, limit: 0}, bc[c.id] || 0, 0, 0, c.limit ? 'مخصص ' + kd(c.limit) + ' بالأسبوع' : '')).join('');
   h += `<div class="row"><span><b>كل مصاريف الشهر</b></span>${K(all)}</div>`;
+  if (mOff === 0 && S.annual.length) {
+    h += '<div class="lbl">مصاريف سنوية: حوّش لها</div><div class="set">' + S.annual.map(x => { const r = annualPer(x); return `<div class="an"><div class="h"><span>${esc(x.name)}</span>${K(x.a)}</div><div class="muted">موعدها ${esc(fmtDM(r.due))} · ${r.left <= 0 ? 'هالشهر' : 'باقي ' + (r.left === 1 ? 'شهر' : r.left === 2 ? 'شهرين' : r.left + ' شهور')}</div><div class="save">حوّش هالشهر <b class="num">${kd(r.per)}</b></div></div>`; }).join('') + '</div>';
+  }
+  if (S.goals.length) h += '<div class="lbl">أهدافك</div><div class="set">' + S.goals.map(goalRow).join('') + '</div>';
+  if (S.methods.length > 1) {
+    const bm = {};
+    for (const i of S.items) if (i.d >= from && i.d <= to) { const k = meth(i.p) ? i.p : '?'; bm[k] = (bm[k] || 0) + i.a; }
+    h += '<div class="lbl">حسب طريقة الدفع</div><div class="set">' + S.methods.map(m => `<div class="r"><span>${esc(m.name)}</span>${K(bm[m.id] || 0)}</div>`).join('') + (bm['?'] ? `<div class="r"><span class="muted">غير محدد</span>${K(bm['?'])}</div>` : '') + '</div>';
+  }
+  // آخر 6 شهور
+  const tr = []; for (let k = 5; k >= 0; k--) { const p = perOf(mOff - k); tr.push([perShort(p), sumBy(ymd(p[0]), ymd(p[1]))]); }
+  const mx = Math.max(1, ...tr.map(t => t[1]));
+  h += '<div class="lbl">آخر 6 شهور</div><div class="trend">' + tr.map(([n, v], i) => `<div class="tb"><span class="num tv">${Math.round(v / 1000)}</span><i style="height:${Math.max(2, v / mx * 100).toFixed(0)}%${i === 5 ? ';background:var(--y)' : ''}"></i><span>${n}</span></div>`).join('') + '</div>';
   $('stats').innerHTML = h;
+}
+function goalRow(g) {
+  const r = g.target ? Math.min(1, g.saved / g.target) : 0;
+  return `<div class="goal"><div class="h"><span>${esc(g.name)}</span><span class="amts"><b>${kd(g.saved)}</b> <span class="muted">/ ${kd(g.target)}</span></span></div>
+    <div class="bar"><i style="width:${(r * 100).toFixed(1)}%;--bc:var(--g)"></i></div>
+    <div class="gb"><span class="muted">${g.saved >= g.target ? '<span class="good">وصلت للهدف!</span>' : Math.round(r * 100) + '% · باقي ' + kd(g.target - g.saved)}</span><button class="mini" data-dep="${esc(g.id)}">+ أضف مبلغ</button></div></div>`;
 }
 $('seg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { sMode = b.dataset.m; rStats(); } });
 $('sPrev').addEventListener('click', () => { sMode === 'w' ? wOff-- : mOff--; rStats(); });
 $('sNext').addEventListener('click', () => { if (sMode === 'w') { if (wOff < 0) wOff++; } else if (mOff < 0) mOff++; rStats(); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-dep]'); if (b) openDeposit(b.dataset.dep); });
 
 /* ---------- prefs ---------- */
+const HD = '<span class="hd" aria-label="اسحب لتغيير الترتيب">≡</span>';
 function rPrefs() {
   if (document.activeElement !== $('salary')) $('salary').value = amtStr(S.salary);
-  $('catList').innerHTML = S.cats.map(c => `<button class="cr" data-cat="${esc(c.id)}"><i class="sw" style="--c:${esc(c.color)}"></i><span class="nm">${esc(c.name)}</span>${c.limit ? K(c.limit) : '<span class="muted">بدون مبلغ</span>'}<span class="tg ${c.type}">${c.type === 'w' ? 'أسبوعي' : 'شهري'}</span><span class="chev">‹</span></button>`).join('') +
+  if (document.activeElement !== $('startDay')) $('startDay').value = S.startDay;
+  $('catList').innerHTML = S.cats.map(c => `<div class="cr srt" data-cat="${esc(c.id)}">${HD}<i class="sw" style="--c:${esc(c.color)}"></i><span class="nm">${esc(c.name)}${c.roll && c.limit ? ' <span class="muted">· ترحيل</span>' : ''}</span>${c.limit ? K(c.limit) : '<span class="muted">بدون مبلغ</span>'}<span class="tg ${c.type}">${c.type === 'w' ? 'أسبوعي' : 'شهري'}</span><span class="chev">‹</span></div>`).join('') +
     '<button class="addrow" data-cat="">+ إضافة فئة</button>';
-  const plan = monthPlan();
+  const plan = monthPlan(), ann = annualMonthly(), tot = plan + ann;
   $('plan').innerHTML = `<div class="r"><span>مخصص للصرف بالشهر</span><span class="num">≈ ${kd(plan)}</span></div>` +
-    (S.salary ? `<div class="r"><span>يتوفر لك من المعاش</span><span class="num ${S.salary - plan < 0 ? 'over' : 'good'}">≈ ${kd(S.salary - plan)}</span></div>` : '') +
+    (ann ? `<div class="r"><span>مصاريف سنوية (مقسومة على 12)</span><span class="num">≈ ${kd(ann)}</span></div>` : '') +
+    (S.salary ? `<div class="r"><span>يتوفر لك من المعاش</span><span class="num ${S.salary - tot < 0 ? 'over' : 'good'}">≈ ${kd(S.salary - tot)}</span></div>` : '') +
     `<div class="r muted">الأسبوعي محسوب على ${WEEKS_PER_MONTH.toFixed(2)} أسبوع بالشهر</div>`;
-  $('preList').innerHTML = S.presets.map(p => `<button class="cr" data-pre="${esc(p.id)}"><i class="sw" style="--c:${esc(cat(p.c).color)}"></i><span class="nm">${esc(p.name)} <span class="muted">· ${esc(cat(p.c).name)}</span></span>${K(p.a)}<span class="chev">‹</span></button>`).join('') +
+  $('recList').innerHTML = S.recurring.map(r => `<button class="cr" data-rec="${esc(r.id)}"><i class="sw" style="--c:${esc(cat(r.c).color)}"></i><span class="nm">${esc(r.name)} <span class="muted">· كل شهر يوم ${r.day}</span></span>${K(r.a)}<span class="chev">‹</span></button>`).join('') +
+    '<button class="addrow" data-rec="">+ إضافة مصروف ثابت</button>';
+  $('annList').innerHTML = S.annual.map(x => `<button class="cr" data-ann="${esc(x.id)}"><span class="nm">${esc(x.name)} <span class="muted">· ${x.d} ${MONTHS[x.m - 1]}</span></span>${K(x.a)}<span class="chev">‹</span></button>`).join('') +
+    '<button class="addrow" data-ann="">+ إضافة مصروف سنوي</button>';
+  $('goalList').innerHTML = S.goals.map(g => `<button class="cr" data-goal="${esc(g.id)}"><span class="nm">${esc(g.name)}</span><span class="amts"><b>${kd(g.saved)}</b> <span class="muted">/ ${kd(g.target)}</span></span><span class="chev">‹</span></button>`).join('') +
+    '<button class="addrow" data-goal="">+ إضافة هدف</button>';
+  $('preList').innerHTML = S.presets.map(p => `<div class="cr srt" data-pre="${esc(p.id)}">${HD}<i class="sw" style="--c:${esc(cat(p.c).color)}"></i><span class="nm">${esc(p.name)} <span class="muted">· ${esc(cat(p.c).name)}</span></span>${K(p.a)}<span class="chev">‹</span></div>`).join('') +
     '<button class="addrow" data-pre="">+ إضافة اختصار</button>';
+  $('payList').innerHTML = S.methods.map(m => `<button class="cr" data-pay="${esc(m.id)}"><span class="nm">${esc(m.name)}</span><span class="chev">‹</span></button>`).join('') +
+    '<button class="addrow" data-pay="">+ إضافة طريقة دفع</button>';
 }
 $('salary').addEventListener('change', e => { S.salary = parseAmt(e.target.value); save(); rPrefs(); toast('تم حفظ المعاش'); });
-$('catList').addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (b) openCat(b.dataset.cat); });
-$('preList').addEventListener('click', e => { const b = e.target.closest('[data-pre]'); if (b) openPreset(b.dataset.pre); });
+$('startDay').addEventListener('change', e => {
+  const v = parseInt(String(e.target.value).replace(/[٠-٩]/g, c => c.charCodeAt(0) - 1632), 10);
+  if (!(v >= 1 && v <= 28)) { e.target.value = S.startDay; return toast('اختار يوم من 1 لين 28'); }
+  S.startDay = v; save(); rPrefs(); toast('الشهر صار يبدأ يوم ' + v);
+});
+const onRow = (id, attr, fn) => $(id).addEventListener('click', e => { if (e.target.closest('.hd')) return; const b = e.target.closest('[' + attr + ']'); if (b) fn(b.getAttribute(attr)); });
+onRow('catList', 'data-cat', id => openCat(id));
+onRow('preList', 'data-pre', id => openPreset(id));
+onRow('recList', 'data-rec', id => openRec(id));
+onRow('annList', 'data-ann', id => openAnnual(id));
+onRow('goalList', 'data-goal', id => openGoal(id));
+onRow('payList', 'data-pay', id => openPay(id));
 $('backupBtn').addEventListener('click', openBackup);
+
+// ترتيب بالسحب من علامة ≡ (يشتغل باللمس على الآيفون والأندرويد)
+function sortable(box, arr) {
+  box.addEventListener('pointerdown', e => {
+    const h = e.target.closest('.hd'); if (!h) return;
+    const row = h.closest('.srt'), rows = [...box.querySelectorAll('.srt')], from = rows.indexOf(row);
+    e.preventDefault();
+    try { h.setPointerCapture(e.pointerId); } catch (er) {}
+    const rects = rows.map(r => r.getBoundingClientRect()), y0 = e.clientY, H = rects[from].height;
+    let to = from;
+    row.classList.add('drag');
+    const move = ev => {
+      const dy = ev.clientY - y0, cy = rects[from].top + H / 2 + dy;
+      row.style.transform = `translateY(${dy}px)`;
+      to = rows.reduce((n, r, i) => i !== from && rects[i].top + rects[i].height / 2 < cy ? n + 1 : n, 0);
+      rows.forEach((r, i) => {
+        if (i === from) return;
+        const s = from < to && i > from && i <= to ? -H : to < from && i >= to && i < from ? H : 0;
+        r.style.transform = s ? `translateY(${s}px)` : '';
+      });
+    };
+    const end = () => {
+      h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', end); h.removeEventListener('pointercancel', end);
+      rows.forEach(r => r.style.transform = ''); row.classList.remove('drag');
+      if (to !== from) { const list = arr(); const [x] = list.splice(from, 1); list.splice(to, 0, x); save(); render(); }
+    };
+    h.addEventListener('pointermove', move); h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end);
+  });
+}
+sortable($('catList'), () => S.cats);
+sortable($('preList'), () => S.presets);
 
 /* ---------- sheet ---------- */
 let sheetOpen = false;
 function openSheet(html) {
   $('sheet').innerHTML = html;
   $('sheet').hidden = $('scrim').hidden = false;
+  $('sheet').scrollTop = 0;
   if (!sheetOpen) { sheetOpen = true; history.pushState({sheet: 1}, ''); }
 }
 function closeSheet(fromPop) {
@@ -321,36 +525,37 @@ function twoTap(btn, fn) {
     setTimeout(() => { if (btn.isConnected) { btn.classList.remove('sure'); btn.textContent = btn.dataset.t; } }, 3000);
   });
 }
-function pickCats(box, get, set) {
+function pick(box, sel, get, set) {
   box.addEventListener('click', e => {
-    const b = e.target.closest('.cat'); if (!b) return;
-    set(b.dataset.id);
-    for (const x of box.children) x.classList.toggle('on', x.dataset.id === get());
+    const b = e.target.closest(sel); if (!b) return;
+    set(b.dataset.id || b.dataset.p);
+    for (const x of box.children) x.classList.toggle('on', (x.dataset.id || x.dataset.p) === get());
   });
 }
+const delBtn = (id, label) => `<button class="del" id="${id}">${label || 'حذف'}</button>`;
+const fld = (label, id, val, opts = '') => `<label class="f"><span>${label}</span><input id="${id}" value="${esc(val)}" autocomplete="off" ${opts}></label>`;
+const numFld = (label, id, val, ph) => fld(label, id, amtStr(val), `class="n" inputmode="decimal"${ph ? ' placeholder="' + ph + '"' : ''}`);
+const txtFld = (label, id, val, ph) => fld(label, id, val, `maxlength="30" style="text-align:right"${ph ? ' placeholder="' + esc(ph) + '"' : ''}`);
 
 function openItem(id) {
   const it = S.items.find(i => i.id === id); if (!it) return;
-  let c = cat(it.c).id;
-  openSheet(head('تعديل المصروف') + `
-    <label class="f"><span>المبلغ</span><input id="e-a" class="n" inputmode="decimal" value="${amtStr(it.a)}" autocomplete="off"></label>
+  let c = cat(it.c).id, p = meth(it.p) ? it.p : S.methods[0].id;
+  openSheet(head('تعديل المصروف') + numFld('المبلغ', 'e-a', it.a) + `
     <div class="lbl">الفئة</div><div class="cats sheet-cats" id="e-c">${catTiles(c)}</div>
-    <label class="f"><span>التاريخ</span><input id="e-d" type="date" value="${esc(it.d)}"></label>
-    <label class="f"><span>ملاحظة</span><input id="e-n" value="${esc(it.n)}" autocomplete="off" style="text-align:right"></label>
-    <div class="btns"><button class="pri" id="e-save">حفظ</button><button class="del" id="e-del">حذف</button></div>`);
-  pickCats($('e-c'), () => c, v => c = v);
+    ${S.methods.length > 1 ? '<div class="lbl">طريقة الدفع</div><div class="paym" id="e-p">' + payChips(p) + '</div>' : ''}
+    <label class="f"><span>التاريخ</span><input id="e-d" type="date" value="${esc(it.d)}"></label>` + txtFld('ملاحظة', 'e-n', it.n) + `
+    <div class="btns"><button class="pri" id="e-save">حفظ</button>${delBtn('e-del')}</div>`);
+  pick($('e-c'), '.cat', () => c, v => c = v);
+  if ($('e-p')) pick($('e-p'), '.pm', () => p, v => p = v);
   $('e-save').addEventListener('click', () => {
     const a = parseAmt($('e-a').value), d = $('e-d').value;
     if (!a) { $('e-a').focus(); return toast('اكتب مبلغ صحيح'); }
     if (!d) return toast('اختار التاريخ');
     const n = $('e-n').value.trim();
     closeSheet();
-    change(() => Object.assign(it, {a, c, d, n}), 'تم تعديل المصروف');
+    change(() => Object.assign(it, {a, c, d, n, p}), 'تم تعديل المصروف');
   });
-  twoTap($('e-del'), () => {
-    closeSheet();
-    change(() => S.items = S.items.filter(i => i.id !== id), 'تم حذف ' + kd(it.a) + ' د.ك');
-  });
+  twoTap($('e-del'), () => { closeSheet(); change(() => S.items = S.items.filter(i => i.id !== id), 'تم حذف ' + kd(it.a) + ' د.ك'); });
 }
 
 function openCat(id) {
@@ -358,27 +563,37 @@ function openCat(id) {
   const c = ex ? {...ex} : {id: uid(), name: '', color: PAL[S.cats.length % PAL.length], type: 'w', limit: 0};
   const prev = () => { const p = $('c-prev'); p.style.setProperty('--c', c.color); p.textContent = c.name || 'فئة جديدة'; };
   openSheet(head(ex ? 'تعديل فئة' : 'فئة جديدة') + `
-    <div class="prev"><div class="cat" id="c-prev"></div></div>
-    <label class="f"><span>الاسم</span><input id="c-n" value="${esc(c.name)}" maxlength="24" autocomplete="off" style="text-align:right"></label>
+    <div class="prev"><div class="cat" id="c-prev"></div></div>` + txtFld('الاسم', 'c-n', c.name) + `
     <div class="lbl">اللون</div>
     <div class="pal" id="c-pal">${PAL.map(p => `<button class="pc${p === c.color ? ' on' : ''}" data-c="${p}" style="--c:${p}" aria-label="لون"></button>`).join('')}</div>
     <label class="custom"><i class="rainbow"></i><span>لون ثاني… (تختاره بنفسك)</span><input type="color" id="c-col" value="${esc(c.color)}"></label>
     <div class="lbl">نوع الصرف</div>
     <div class="seg2" id="c-t"><button data-t="w">أسبوعي</button><button data-t="m">شهري</button></div>
     <label class="f"><span id="c-ll">المبلغ المخصص</span><input id="c-l" class="n" inputmode="decimal" value="${amtStr(c.limit)}" placeholder="اختياري" autocomplete="off"></label>
-    <div class="btns"><button class="pri" id="c-save">حفظ</button>${ex && ex.id !== 'other' ? '<button class="del" id="c-del">حذف الفئة</button>' : ''}</div>
+    <button class="tgl" id="c-roll" role="switch"><span><b>ترحيل الباقي</b><span class="muted" id="c-rt"></span></span><i class="sw2"></i></button>
+    <div class="btns"><button class="pri" id="c-save">حفظ</button>${ex && ex.id !== 'other' ? delBtn('c-del', 'حذف الفئة') : ''}</div>
     ${ex && ex.id !== 'other' ? '<p>لو حذفت الفئة، مصاريفها تنتقل لفئة «أخرى».</p>' : ''}`);
   prev();
-  const segT = () => { for (const b of $('c-t').children) b.classList.toggle('on', b.dataset.t === c.type); $('c-ll').textContent = c.type === 'w' ? 'المبلغ بالأسبوع' : 'المبلغ بالشهر'; };
+  const unit = () => c.type === 'w' ? 'للأسبوع الجاي' : 'للشهر الجاي';
+  const segT = () => {
+    for (const b of $('c-t').children) b.classList.toggle('on', b.dataset.t === c.type);
+    $('c-ll').textContent = c.type === 'w' ? 'المبلغ بالأسبوع' : 'المبلغ بالشهر';
+    $('c-roll').classList.toggle('on', !!c.roll); $('c-roll').setAttribute('aria-checked', !!c.roll);
+    $('c-rt').textContent = 'اللي يبقى من المبلغ ينضاف ' + unit() + '، واللي تتعداه ينخصم منه';
+  };
   segT();
   const setCol = v => { c.color = v; for (const b of $('c-pal').children) b.classList.toggle('on', b.dataset.c === v); prev(); };
   $('c-pal').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) setCol(b.dataset.c); });
   $('c-col').addEventListener('input', e => setCol(e.target.value));
   $('c-n').addEventListener('input', e => { c.name = e.target.value.trim(); prev(); });
   $('c-t').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { c.type = b.dataset.t; segT(); } });
+  $('c-roll').addEventListener('click', () => { c.roll = !c.roll; segT(); });
   $('c-save').addEventListener('click', () => {
     if (!c.name) { $('c-n').focus(); return toast('اكتب اسم الفئة'); }
     c.limit = parseAmt($('c-l').value);
+    // الترحيل يبدأ من الفترة الحالية، ويرجع يبدأ من جديد لو تغير النوع
+    if (c.roll && (!ex || !ex.roll || ex.type !== c.type || !c.rollFrom)) c.rollFrom = ymd(spanOf(c.type, todayD())[0]);
+    if (!c.roll) delete c.rollFrom;
     closeSheet();
     change(() => { if (ex) Object.assign(ex, c); else S.cats.splice(S.cats.findIndex(x => x.id === 'other'), 0, c); }, ex ? 'تم حفظ الفئة' : 'تمت إضافة الفئة');
   });
@@ -388,6 +603,7 @@ function openCat(id) {
       S.cats = S.cats.filter(x => x.id !== id);
       for (const i of S.items) if (i.c === id) i.c = 'other';
       for (const p of S.presets) if (p.c === id) p.c = 'other';
+      for (const r of S.recurring) if (r.c === id) r.c = 'other';
     }, 'تم حذف الفئة');
   });
 }
@@ -396,12 +612,10 @@ function openPreset(id) {
   const ex = S.presets.find(p => p.id === id);
   const p = ex ? {...ex} : {id: uid(), name: '', a: 0, c: S.cats[0].id};
   p.c = cat(p.c).id;
-  openSheet(head(ex ? 'تعديل اختصار' : 'اختصار جديد') + `
-    <label class="f"><span>الاسم</span><input id="p-n" value="${esc(p.name)}" maxlength="24" placeholder="مثلاً: قهوة الصبح" autocomplete="off" style="text-align:right"></label>
-    <label class="f"><span>المبلغ</span><input id="p-a" class="n" inputmode="decimal" value="${amtStr(p.a)}" autocomplete="off"></label>
+  openSheet(head(ex ? 'تعديل اختصار' : 'اختصار جديد') + txtFld('الاسم', 'p-n', p.name, 'مثلاً: قهوة الصبح') + numFld('المبلغ', 'p-a', p.a) + `
     <div class="lbl">الفئة</div><div class="cats sheet-cats" id="p-c">${catTiles(p.c)}</div>
-    <div class="btns"><button class="pri" id="p-save">حفظ</button>${ex ? '<button class="del" id="p-del">حذف</button>' : ''}</div>`);
-  pickCats($('p-c'), () => p.c, v => p.c = v);
+    <div class="btns"><button class="pri" id="p-save">حفظ</button>${ex ? delBtn('p-del') : ''}</div>`);
+  pick($('p-c'), '.cat', () => p.c, v => p.c = v);
   $('p-save').addEventListener('click', () => {
     p.name = $('p-n').value.trim(); p.a = parseAmt($('p-a').value);
     if (!p.name) { $('p-n').focus(); return toast('اكتب اسم للاختصار'); }
@@ -412,6 +626,99 @@ function openPreset(id) {
   if (ex) twoTap($('p-del'), () => { closeSheet(); change(() => S.presets = S.presets.filter(x => x.id !== id), 'تم حذف الاختصار'); });
 }
 
+function openRec(id) {
+  const ex = S.recurring.find(r => r.id === id);
+  const r = ex ? {...ex} : {id: uid(), name: '', a: 0, c: S.cats[0].id, p: S.lastP, day: 1, done: {}};
+  r.c = cat(r.c).id;
+  openSheet(head(ex ? 'تعديل مصروف ثابت' : 'مصروف ثابت جديد') + txtFld('الاسم', 'r-n', r.name, 'مثلاً: إيجار') + numFld('المبلغ', 'r-a', r.a) +
+    fld('كل شهر يوم', 'r-d', r.day, 'class="n" inputmode="numeric"') + `
+    <div class="lbl">الفئة</div><div class="cats sheet-cats" id="r-c">${catTiles(r.c)}</div>
+    ${S.methods.length > 1 ? '<div class="lbl">طريقة الدفع</div><div class="paym" id="r-p">' + payChips(r.p) + '</div>' : ''}
+    <p>لما يجي موعده، يطلع لك في صفحة التسجيل وتختار تسجله أو تتخطاه. وتقدر تعدل المبلغ قبل ما تسجله.</p>
+    <div class="btns"><button class="pri" id="r-save">حفظ</button>${ex ? delBtn('r-del') : ''}</div>`);
+  pick($('r-c'), '.cat', () => r.c, v => r.c = v);
+  if ($('r-p')) pick($('r-p'), '.pm', () => r.p, v => r.p = v);
+  $('r-save').addEventListener('click', () => {
+    r.name = $('r-n').value.trim(); r.a = parseAmt($('r-a').value);
+    const d = parseInt(String($('r-d').value).replace(/[٠-٩]/g, c => c.charCodeAt(0) - 1632), 10);
+    if (!r.name) { $('r-n').focus(); return toast('اكتب الاسم'); }
+    if (!r.a) { $('r-a').focus(); return toast('اكتب مبلغ صحيح'); }
+    if (!(d >= 1 && d <= 31)) { $('r-d').focus(); return toast('اختار يوم من 1 لين 31'); }
+    r.day = d;
+    if (!ex) { const t = todayD(), s = d >= t.getDate() ? t : new Date(t.getFullYear(), t.getMonth() + 1, 1); r.start = s.getFullYear() + '-' + pad(s.getMonth() + 1); }
+    closeSheet();
+    change(() => { if (ex) Object.assign(ex, r); else S.recurring.push(r); }, 'تم حفظ ' + r.name);
+  });
+  if (ex) twoTap($('r-del'), () => { closeSheet(); change(() => S.recurring = S.recurring.filter(x => x.id !== id), 'تم حذف ' + ex.name); });
+}
+
+function openAnnual(id) {
+  const ex = S.annual.find(x => x.id === id);
+  const t = todayD(), x = ex ? {...ex} : {id: uid(), name: '', a: 0, m: t.getMonth() + 1, d: 1};
+  const dv = ymd(ex ? annualPer(ex).due : new Date(t.getFullYear(), t.getMonth() + 3, 1));
+  openSheet(head(ex ? 'تعديل مصروف سنوي' : 'مصروف سنوي جديد') + txtFld('الاسم', 'a-n', x.name, 'مثلاً: تأمين السيارة') + numFld('المبلغ', 'a-a', x.a) + `
+    <label class="f"><span>موعده الجاي</span><input id="a-d" type="date" value="${dv}"></label>
+    <p>البرنامج يقسم المبلغ على الشهور الباقية لين موعده، ويقول لك في الملخص كم تحوش كل شهر. ويتكرر كل سنة بنفس اليوم.</p>
+    <div class="btns"><button class="pri" id="a-save">حفظ</button>${ex ? delBtn('a-del') : ''}</div>`);
+  $('a-save').addEventListener('click', () => {
+    x.name = $('a-n').value.trim(); x.a = parseAmt($('a-a').value);
+    const v = $('a-d').value;
+    if (!x.name) { $('a-n').focus(); return toast('اكتب الاسم'); }
+    if (!x.a) { $('a-a').focus(); return toast('اكتب مبلغ صحيح'); }
+    if (!v) return toast('اختار الموعد');
+    const d = parseD(v); x.m = d.getMonth() + 1; x.d = d.getDate();
+    closeSheet();
+    change(() => { if (ex) Object.assign(ex, x); else S.annual.push(x); }, 'تم حفظ ' + x.name);
+  });
+  if (ex) twoTap($('a-del'), () => { closeSheet(); change(() => S.annual = S.annual.filter(y => y.id !== id), 'تم حذف ' + ex.name); });
+}
+
+function openGoal(id) {
+  const ex = S.goals.find(g => g.id === id);
+  const g = ex ? {...ex} : {id: uid(), name: '', target: 0, saved: 0};
+  openSheet(head(ex ? 'تعديل هدف' : 'هدف جديد') + txtFld('الاسم', 'g-n', g.name, 'مثلاً: سفرة الصيف') + numFld('المبلغ المطلوب', 'g-t', g.target) +
+    fld('حوشت لين الحين', 'g-s', g.saved ? amtStr(g.saved) : '', 'class="n" inputmode="decimal" placeholder="0.000"') + `
+    <p>المبالغ اللي تحوشها للأهداف ما تنحسب من المصاريف.</p>
+    <div class="btns"><button class="pri" id="g-save">حفظ</button>${ex ? delBtn('g-del') : ''}</div>`);
+  $('g-save').addEventListener('click', () => {
+    g.name = $('g-n').value.trim(); g.target = parseAmt($('g-t').value); g.saved = parseAmt($('g-s').value);
+    if (!g.name) { $('g-n').focus(); return toast('اكتب اسم الهدف'); }
+    if (!g.target) { $('g-t').focus(); return toast('اكتب المبلغ المطلوب'); }
+    closeSheet();
+    change(() => { if (ex) Object.assign(ex, g); else S.goals.push(g); }, 'تم حفظ الهدف');
+  });
+  if (ex) twoTap($('g-del'), () => { closeSheet(); change(() => S.goals = S.goals.filter(x => x.id !== id), 'تم حذف الهدف'); });
+}
+function openDeposit(id) {
+  const g = S.goals.find(x => x.id === id); if (!g) return;
+  openSheet(head(esc(g.name)) + `<p>حوشت ${kd(g.saved)} من ${kd(g.target)} د.ك</p>` + numFld('المبلغ', 'd-a', 0) + `
+    <div class="btns"><button class="pri" id="d-add">أضف للهدف</button><button class="sec" id="d-sub">سحبت منه</button></div>`);
+  $('d-a').focus();
+  const go2 = sign => {
+    const a = parseAmt($('d-a').value); if (!a) { $('d-a').focus(); return toast('اكتب مبلغ صحيح'); }
+    closeSheet();
+    change(() => { g.saved = Math.max(0, g.saved + sign * a); }, (sign > 0 ? 'تمت إضافة ' : 'تم سحب ') + kd(a) + ' د.ك');
+  };
+  $('d-add').addEventListener('click', () => go2(1));
+  $('d-sub').addEventListener('click', () => go2(-1));
+}
+
+function openPay(id) {
+  const ex = S.methods.find(m => m.id === id);
+  const m = ex ? {...ex} : {id: uid(), name: ''};
+  openSheet(head(ex ? 'تعديل طريقة دفع' : 'طريقة دفع جديدة') + txtFld('الاسم', 'm-n', m.name, 'مثلاً: Apple Pay') + `
+    <div class="btns"><button class="pri" id="m-save">حفظ</button>${ex && S.methods.length > 1 ? delBtn('m-del') : ''}</div>`);
+  $('m-save').addEventListener('click', () => {
+    m.name = $('m-n').value.trim(); if (!m.name) { $('m-n').focus(); return toast('اكتب الاسم'); }
+    closeSheet();
+    change(() => { if (ex) Object.assign(ex, m); else S.methods.push(m); }, 'تم حفظ ' + m.name);
+  });
+  if ($('m-del')) twoTap($('m-del'), () => {
+    closeSheet();
+    change(() => { S.methods = S.methods.filter(x => x.id !== id); if (S.lastP === id) S.lastP = S.methods[0].id; }, 'تم حذف ' + ex.name);
+  });
+}
+
 function openBackup() {
   const data = JSON.stringify(S);
   openSheet(head('نسخة احتياطية') + `
@@ -420,7 +727,7 @@ function openBackup() {
     <div class="lbl" style="margin-top:18px">استرجاع نسخة</div>
     <p>الاسترجاع يستبدل كل البيانات اللي على الجوال الحين بالنسخة.</p>
     <textarea id="b-txt" placeholder="الصق النص هني…" aria-label="نص النسخة"></textarea>
-    <div class="btns"><button class="sec" id="b-paste">استرجاع من النص</button><label class="sec filebtn btn-like" style="flex:1;padding:12px;border-radius:12px;font-weight:700;text-align:center">من ملف<input type="file" id="b-file" accept=".json,application/json,text/plain"></label></div>`);
+    <div class="btns"><button class="sec" id="b-paste">استرجاع من النص</button><label class="sec filebtn" style="flex:1;padding:12px;border-radius:12px;font-weight:700;text-align:center">من ملف<input type="file" id="b-file" accept=".json,application/json,text/plain"></label></div>`);
   const name = 'masarif-' + today() + '.json';
   $('b-share').addEventListener('click', async () => {
     const file = new File([data], name, {type: 'application/json'});
@@ -436,8 +743,8 @@ function openBackup() {
     catch (e) { $('b-txt').value = data; $('b-txt').select(); toast('انسخ النص من المربع'); }
   });
   const restore = txt => {
-    let n; try { n = JSON.parse(txt.trim()); } catch (e) { return toast('النص مو صحيح'); }
-    if (!valid(n)) return toast('هذي مو نسخة من مصاريفي');
+    let n; try { n = migrate(JSON.parse(txt.trim())); } catch (e) { return toast('النص مو صحيح'); }
+    if (!n) return toast('هذي مو نسخة من مصاريفي');
     closeSheet();
     change(() => { S = n; }, 'تم الاسترجاع (' + n.items.length + ' مصروف)');
   };
@@ -448,7 +755,7 @@ function openBackup() {
 /* ---------- start ---------- */
 // لو انفتح التطبيق بعد منتصف الليل، يحدث "اليوم"
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !sheetOpen) render(); });
-addEventListener('storage', e => { if (e.key === KEY) { try { const n = JSON.parse(e.newValue); if (valid(n)) { S = n; render(); } } catch (er) {} } });
+addEventListener('storage', e => { if (e.key === KEY) { try { const n = migrate(JSON.parse(e.newValue)); if (n) { S = n; render(); } } catch (er) {} } });
 go('add');
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }

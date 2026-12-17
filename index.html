@@ -27,6 +27,8 @@
     <label class="chip datechip" data-m="other"><span id="dlabel">تاريخ ثاني…</span><input type="date" id="dpick" aria-label="اختيار التاريخ"></label>
   </div>
   <div class="wk" id="wk"></div>
+  <div id="pend"></div>
+  <div class="paym" id="paym"></div>
   <label class="amt" id="amtBox"><input id="amt" inputmode="decimal" autocomplete="off" placeholder="0.000" aria-label="المبلغ"><span>د.ك</span></label>
   <input id="note" class="field" placeholder="ملاحظة (اختياري)" autocomplete="off" aria-label="ملاحظة">
   <div class="lbl">اضغط الفئة للحفظ</div>
@@ -38,8 +40,10 @@
 </section>
 
 <section id="v-list" class="view" hidden>
+  <div class="seg" id="lseg"><button data-m="cal">تقويم</button><button data-m="list">قائمة</button></div>
   <div class="mnav"><button class="arr" id="lPrev" aria-label="الشهر اللي قبل">›</button><b id="lMonth"></b><button class="arr" id="lNext" aria-label="الشهر اللي بعد">‹</button></div>
-  <div class="filters"><input id="q" class="field" placeholder="بحث في الملاحظات والفئات…" aria-label="بحث"><select id="qc" class="field" aria-label="الفئة"></select></div>
+  <div id="cal"></div>
+  <div class="filters" id="filters"><input id="q" class="field" placeholder="بحث في الملاحظات والفئات…" aria-label="بحث"><select id="qc" class="field" aria-label="الفئة"></select></div>
   <div id="list"></div>
 </section>
 
@@ -50,12 +54,23 @@
 </section>
 
 <section id="v-prefs" class="view" hidden>
-  <div class="set"><label class="r"><span>المعاش الشهري</span><input id="salary" inputmode="decimal" placeholder="اختياري" autocomplete="off"></label></div>
-  <div class="lbl">الفئات وخطة الصرف</div>
+  <div class="set">
+    <label class="r"><span>المعاش الشهري</span><input id="salary" inputmode="decimal" placeholder="اختياري" autocomplete="off"></label>
+    <label class="r"><span>الشهر يبدأ يوم <span class="muted">(يوم نزول المعاش)</span></span><input id="startDay" inputmode="numeric" autocomplete="off" placeholder="1"></label>
+  </div>
+  <div class="lbl">الفئات وخطة الصرف · اسحب ≡ لتغيير الترتيب</div>
   <div class="set" id="catList"></div>
   <div class="set plan" id="plan"></div>
-  <div class="lbl">الاختصارات</div>
+  <div class="lbl">مصاريف ثابتة · يسألك قبل لا يسجلها بموعدها</div>
+  <div class="set" id="recList"></div>
+  <div class="lbl">مصاريف سنوية · يقول لك كم تحوش لها كل شهر</div>
+  <div class="set" id="annList"></div>
+  <div class="lbl">أهداف الادخار</div>
+  <div class="set" id="goalList"></div>
+  <div class="lbl">الاختصارات · اسحب ≡ لتغيير الترتيب</div>
   <div class="set" id="preList"></div>
+  <div class="lbl">طرق الدفع</div>
+  <div class="set" id="payList"></div>
   <div class="set"><button class="ir" id="backupBtn"><span class="ico" style="--c:#2fdc7c"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 19h14"/></svg></span><span class="nm">نسخة احتياطية واسترجاع</span><span class="chev">‹</span></button></div>
   <p class="foot">بياناتك محفوظة على هالجوال بس، وما تطلع لأي مكان. خذ نسخة احتياطية كل فترة.</p>
 </section>
