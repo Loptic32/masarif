@@ -101,10 +101,9 @@ function rAdd() {
   if (dateMode === 'today') addDate = today();
   if (dateMode === 'yest') addDate = ymd(addDays(todayD(), -1));
   const other = dateMode === 'other';
-  $('dchips').innerHTML =
-    `<button class="chip${dateMode === 'today' ? ' on' : ''}" data-m="today">اليوم</button>` +
-    `<button class="chip${dateMode === 'yest' ? ' on' : ''}" data-m="yest">أمس</button>` +
-    `<button class="chip${other ? ' on' : ''}" data-m="other">${other ? esc(fmtDay(parseD(addDate))) : 'تاريخ ثاني…'}</button>`;
+  for (const b of $('dchips').children) b.classList.toggle('on', b.dataset.m === dateMode);
+  $('dlabel').textContent = other ? fmtDay(parseD(addDate)) : 'تاريخ ثاني…';
+  $('dpick').value = addDate; $('dpick').max = today();
   // شريط الأسبوع
   const ws = wkStart(todayD()), from = ymd(ws), to = ymd(addDays(ws, 6));
   const L = weekLimit(), sp = sumBy(from, to, isW);
@@ -131,18 +130,13 @@ function itemRow(i) {
   return `<button class="row" data-item="${esc(i.id)}"><span class="d"><i class="dot" style="--c:${esc(c.color)}"></i>${esc(c.name)}${i.n ? ' <span class="muted">· ' + esc(i.n) + '</span>' : ''}</span>${K(i.a)}</button>`;
 }
 $('dchips').addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.m === 'other') {
-    const p = $('dpick'); p.value = addDate; p.max = today();
-    try { p.showPicker(); } catch (er) { p.focus(); p.click(); }
-    return;
-  }
+  const b = e.target.closest('button'); if (!b) return; // "تاريخ ثاني" يفتح التقويم مباشرة (يشتغل على الآيفون والأندرويد)
   dateMode = b.dataset.m; rAdd();
 });
 $('dpick').addEventListener('change', e => {
   const v = e.target.value; if (!v) return;
-  addDate = v;
-  dateMode = v === today() ? 'today' : v === ymd(addDays(todayD(), -1)) ? 'yest' : 'other';
+  addDate = v > today() ? today() : v;
+  dateMode = addDate === today() ? 'today' : addDate === ymd(addDays(todayD(), -1)) ? 'yest' : 'other';
   rAdd();
 });
 function addItem(a, c, n) {

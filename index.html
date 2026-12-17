@@ -8,7 +8,12 @@
 <meta name="color-scheme" content="dark">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="مصاريفي">
+<meta name="format-detection" content="telephone=no">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -16,8 +21,11 @@
 
 <main>
 <section id="v-add" class="view">
-  <div class="chips" id="dchips"></div>
-  <input type="date" id="dpick" class="hidden-date" aria-label="اختيار التاريخ">
+  <div class="chips" id="dchips">
+    <button class="chip" data-m="today">اليوم</button>
+    <button class="chip" data-m="yest">أمس</button>
+    <label class="chip datechip" data-m="other"><span id="dlabel">تاريخ ثاني…</span><input type="date" id="dpick" aria-label="اختيار التاريخ"></label>
+  </div>
   <div class="wk" id="wk"></div>
   <label class="amt" id="amtBox"><input id="amt" inputmode="decimal" autocomplete="off" placeholder="0.000" aria-label="المبلغ"><span>د.ك</span></label>
   <input id="note" class="field" placeholder="ملاحظة (اختياري)" autocomplete="off" aria-label="ملاحظة">
