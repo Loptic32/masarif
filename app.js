@@ -53,6 +53,7 @@ function migrate(s) {
   s.goals = Array.isArray(s.goals) ? s.goals : [];
   if (!s.methods.some(m => m.id === s.lastP)) s.lastP = s.methods[0].id;
   s.listMode = s.listMode === 'list' ? 'list' : 'cal';
+  if (typeof s.sumSeen !== 'string') s.sumSeen = ymd(wkStart(todayD()));
   return s;
 }
 
@@ -101,23 +102,26 @@ const annualMonthly = () => S.annual.reduce((t, a) => t + Math.round(a.a / 12), 
 
 /* ---------- undo + toast ---------- */
 let toastT, undoFn = null;
-function toast(msg, undo) {
-  $('toastMsg').textContent = msg;
+function toast(msg, undo, sub, bad) {
+  $('toastMsg').innerHTML = esc(msg) + (sub ? '<small>' + esc(sub) + '</small>' : '');
+  $('toast').classList.toggle('bad', !!bad);
   undoFn = undo || null;
   $('toastUndo').hidden = !undo;
   $('toast').classList.add('show');
   clearTimeout(toastT);
-  toastT = setTimeout(() => $('toast').classList.remove('show'), undo ? 5000 : 2500);
+  toastT = setTimeout(() => $('toast').classList.remove('show'), undo ? (sub ? 6000 : 5000) : 2500);
 }
 $('toastUndo').addEventListener('click', () => {
   if (undoFn) { undoFn(); undoFn = null; }
   $('toast').classList.remove('show');
 });
 // يحفظ نسخة قبل أي تغيير عشان التراجع
-function change(fn, msg) {
+// subFn (اختياري) يرجع سطر ثاني للرسالة بعد التغيير: {t, bad}
+function change(fn, msg, subFn) {
   const snap = JSON.stringify(S);
   fn(); save(); render();
-  toast(msg, () => { S = JSON.parse(snap); save(); render(); toast('تم التراجع'); });
+  const sub = subFn ? subFn() : null;
+  toast(msg, () => { S = JSON.parse(snap); save(); render(); toast('تم التراجع'); }, sub && sub.t, sub && sub.bad);
 }
 
 /* ---------- tabs ---------- */
@@ -142,9 +146,9 @@ function catTiles(sel) {
   return S.cats.map(c => `<button class="cat${c.id === sel ? ' on' : ''}" data-id="${esc(c.id)}" style="--c:${esc(c.color)}">${esc(c.name)}</button>`).join('');
 }
 const payChips = sel => S.methods.map(m => `<button class="pm${m.id === sel ? ' on' : ''}" data-p="${esc(m.id)}">${esc(m.name)}</button>`).join('');
-function itemRow(i) {
+function itemRow(i, withDate) {
   const c = cat(i.c), m = meth(i.p);
-  return `<button class="row" data-item="${esc(i.id)}"><span class="d"><i class="dot" style="--c:${esc(c.color)}"></i>${esc(c.name)}${i.n ? ' <span class="muted">· ' + esc(i.n) + '</span>' : ''}</span>${m && S.methods.length > 1 ? '<span class="tagm">' + esc(m.name) + '</span>' : ''}${K(i.a)}</button>`;
+  return `<button class="row" data-item="${esc(i.id)}"><span class="d"><i class="dot" style="--c:${esc(c.color)}"></i>${esc(c.name)}${i.n ? ' <span class="muted">· ' + esc(i.n) + '</span>' : ''}</span>${withDate ? '<span class="tagd">' + esc(fmtDM(parseD(i.d))) + '</span>' : ''}${m && S.methods.length > 1 ? '<span class="tagm">' + esc(m.name) + '</span>' : ''}${K(i.a)}</button>`;
 }
 document.addEventListener('click', e => {
   const r = e.target.closest('[data-item]'); if (r) openItem(r.dataset.item);
@@ -179,7 +183,7 @@ $('pend').addEventListener('click', e => {
   if (e.target.closest('.pok')) {
     const a = parseAmt(box.querySelector('input').value);
     if (!a) return toast('اكتب مبلغ صحيح');
-    change(() => { S.items.push({id: uid(), a, c: r.c, d, n: r.name, p: r.p, t: Date.now()}); r.done[key] = 1; }, 'تم تسجيل ' + r.name + ' ' + kd(a) + ' د.ك');
+    change(() => { S.items.push({id: uid(), a, c: r.c, d, n: r.name, p: r.p, t: Date.now()}); r.done[key] = 1; }, 'تم تسجيل ' + r.name + ' ' + kd(a) + ' د.ك', () => leftMsg(cat(r.c), d));
   } else if (e.target.closest('.pskip')) {
     change(() => { r.done[key] = 2; }, 'تم تخطي ' + r.name + ' لهالشهر');
   }
@@ -201,10 +205,10 @@ function rAdd() {
   if (S.cats.some(c => c.type === 'w' && c.limit)) {
     const left = L - sp;
     wk.className = 'wk' + (left < 0 ? ' over' : '');
-    wk.innerHTML = `<span>${left < 0 ? 'تعديت هالأسبوع بـ ' + K(-left) : 'باقي هالأسبوع ' + K(left)}</span><div class="bar"><i style="width:${L > 0 ? Math.min(100, sp / L * 100).toFixed(1) : 100}%"></i></div>`;
+    wk.innerHTML = `<span>${left < 0 ? 'تعديت هالأسبوع بـ ' + K(-left) : 'باقي هالأسبوع ' + K(left)}</span><div class="bar"><i style="width:${L > 0 ? Math.min(100, sp / L * 100).toFixed(1) : 100}%"></i></div><span class="tap" aria-hidden="true">‹</span>`;
   } else {
     wk.className = 'wk';
-    wk.innerHTML = `<span>صرفت هالأسبوع ${K(sumBy(from, to))}</span>`;
+    wk.innerHTML = `<span>صرفت هالأسبوع ${K(sumBy(from, to))}</span><span class="sp"></span><span class="tap" aria-hidden="true">‹</span>`;
   }
   rPend();
   $('paym').innerHTML = payChips(S.lastP);
@@ -234,7 +238,17 @@ $('paym').addEventListener('click', e => {
 });
 function addItem(a, c, n) {
   const it = {id: uid(), a, c, d: addDate, n: n || '', p: S.lastP, t: Date.now()};
-  change(() => S.items.push(it), 'تم حفظ ' + kd(a) + ' د.ك — ' + cat(c).name);
+  change(() => S.items.push(it), 'تم حفظ ' + kd(a) + ' د.ك — ' + cat(c).name, () => leftMsg(cat(c), it.d));
+}
+// شكثر باقي في الفئة بالفترة اللي فيها التاريخ (أسبوع أو شهر على حسب الفئة)
+function leftMsg(c, d) {
+  const [a, b] = spanOf(c.type, parseD(d)), cur = todayD() >= a && todayD() <= b;
+  const per = c.type === 'w' ? (cur ? 'هالأسبوع' : 'ذاك الأسبوع') : (cur ? 'هالشهر' : 'ذاك الشهر');
+  const sp = sumBy(ymd(a), ymd(b), i => cat(i.c).id === c.id);
+  if (!c.limit) return {t: 'صرفت ' + kd(sp) + ' على ' + c.name + ' ' + per};
+  const left = effLim(c, a) - sp;
+  return left >= 0 ? {t: 'باقي لك ' + kd(left) + ' في ' + c.name + ' ' + per}
+    : {t: 'تعديت حد ' + c.name + ' ' + per + ' بـ ' + kd(-left), bad: true};
 }
 $('cats').addEventListener('click', e => {
   const b = e.target.closest('.cat'); if (!b) return;
@@ -260,29 +274,45 @@ $('presets').addEventListener('click', e => {
 let lOff = 0, calSel = null;
 const monthOf = off => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth() + off, 1); };
 const monthRange = m => [ymd(m), ymd(new Date(m.getFullYear(), m.getMonth() + 1, 0))];
+let qScope = 'all', qPay = '', qcWant = null;
 function rList() {
   const m = monthOf(lOff), [from, to] = monthRange(m), cal = S.listMode === 'cal';
   for (const b of $('lseg').children) b.classList.toggle('on', b.dataset.m === S.listMode);
   $('lMonth').textContent = fmtMonth(m);
   $('lNext').disabled = lOff >= 0;
+  const q = $('q').value.trim().toLowerCase(), all = !cal && !!q && qScope === 'all';
   $('cal').hidden = !cal; $('filters').hidden = cal;
+  $('qx').hidden = !q;
+  $('qscope').hidden = cal || !q;
+  $('qpay').hidden = cal || S.methods.length < 2;
+  $('lnav').hidden = all;
   if (cal) return rCal(m, from, to);
-  const sel = $('qc'), cur = sel.value;
+  for (const b of $('qscope').children) b.classList.toggle('on', b.dataset.s === qScope);
+  if (qPay && !meth(qPay)) qPay = '';
+  $('qpay').innerHTML = `<button class="pm${qPay ? '' : ' on'}" data-p="">الكل</button>` + S.methods.map(x => `<button class="pm${x.id === qPay ? ' on' : ''}" data-p="${esc(x.id)}">${esc(x.name)}</button>`).join('');
+  const sel = $('qc'), cur = qcWant !== null ? qcWant : sel.value; qcWant = null;
   sel.innerHTML = '<option value="">كل الفئات</option>' + S.cats.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
   sel.value = S.cats.some(c => c.id === cur) ? cur : '';
-  const q = $('q').value.trim().toLowerCase(), qc = sel.value;
-  const items = S.items.filter(i => i.d >= from && i.d <= to && (!qc || cat(i.c).id === qc) &&
-    (!q || (i.n || '').toLowerCase().includes(q) || cat(i.c).name.toLowerCase().includes(q)))
+  const qc = sel.value, filt = !!(q || qc || qPay);
+  // لو كتب رقم يدور بالمبلغ بعد (مثل 1.250)
+  const qa = /^[\d٠-٩.,٫،\s]+$/.test(q) ? parseAmt(q) : 0;
+  const items = S.items.filter(i => (all || (i.d >= from && i.d <= to)) && (!qc || cat(i.c).id === qc) && (!qPay || i.p === qPay) &&
+    (!q || (i.n || '').toLowerCase().includes(q) || cat(i.c).name.toLowerCase().includes(q) || (qa && i.a === qa)))
     .sort((a, b) => a.d === b.d ? b.t - a.t : a.d < b.d ? 1 : -1);
-  if (!items.length) { $('list').innerHTML = '<div class="empty">ما في مصاريف' + (q || qc ? ' تطابق البحث' : ' بهالشهر') + '</div>'; return; }
+  if (!items.length) { $('list').innerHTML = '<div class="empty">ما في مصاريف' + (filt ? ' تطابق البحث' + (all ? '' : ' بهالشهر') : ' بهالشهر') + '</div>'; return; }
   const total = items.reduce((t, i) => t + i.a, 0);
-  let h = `<div class="dh"><span>المجموع (${items.length})</span>${K(total)}</div>`, day = '';
+  let h = filt ? `<div class="sum"><span>${items.length === 1 ? 'نتيجة وحدة' : items.length + ' نتيجة'}${all ? ' في كل الشهور' : ''}</span>${K(total)}</div>`
+    : `<div class="dh"><span>المجموع (${items.length})</span>${K(total)}</div>`;
+  const key = all ? i => i.d.slice(0, 7) : i => i.d;
+  let g = '';
   for (const i of items) {
-    if (i.d !== day) {
-      day = i.d;
-      h += `<div class="dh"><span>${esc(fmtDay(parseD(day)))}</span>${K(items.reduce((t, x) => x.d === day ? t + x.a : t, 0))}</div>`;
+    if (key(i) !== g) {
+      g = key(i);
+      const grp = items.filter(x => key(x) === g), sum = grp.reduce((t, x) => t + x.a, 0);
+      const lab = all ? MONTHS[+g.slice(5) - 1] + ' ' + g.slice(0, 4) + ` <span class="muted">(${grp.length})</span>` : esc(fmtDay(parseD(g)));
+      h += `<div class="dh"><span>${lab}</span>${K(sum)}</div>`;
     }
-    h += itemRow(i);
+    h += itemRow(i, all);
   }
   $('list').innerHTML = h;
 }
@@ -316,11 +346,14 @@ $('lseg').addEventListener('click', e => { const b = e.target.closest('button');
 $('lPrev').addEventListener('click', () => { lOff--; rList(); });
 $('lNext').addEventListener('click', () => { if (lOff < 0) { lOff++; rList(); } });
 $('q').addEventListener('input', rList);
+$('qx').addEventListener('click', () => { $('q').value = ''; rList(); $('q').focus(); });
+$('qscope').addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (b) { qScope = b.dataset.s; rList(); } });
+$('qpay').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) { qPay = b.dataset.p; rList(); } });
 $('qc').addEventListener('change', rList);
 
 /* ---------- stats ---------- */
 let sMode = 'w', wOff = 0, mOff = 0;
-function barRow(c, sp, lim, cr, extra) {
+function barRow(c, sp, lim, cr, extra, tail) {
   let bar = '', note = '';
   const crTxt = cr ? ` · <span class="${cr > 0 ? 'good' : 'over'}">${cr > 0 ? '+' + kd(cr) + ' مرحّل' : '−' + kd(-cr) + ' منخصم'} من اللي قبل</span>` : '';
   if (c.limit) {
@@ -328,9 +361,9 @@ function barRow(c, sp, lim, cr, extra) {
     const col = r > 1 ? 'var(--r)' : r >= .85 ? 'var(--y)' : 'var(--t)';
     bar = `<div class="bar"><i style="width:${Math.min(100, r * 100).toFixed(1)}%;--bc:${col}"></i></div>`;
     note = sp > lim ? `<div class="muted"><span class="over">تعديت بـ ${K(sp - lim)}</span>${crTxt}</div>`
-      : `<div class="muted"><span class="${cls}">باقي ${K(lim - sp)}${r >= .85 ? ' · قربت تخلص' : ''}</span>${crTxt}</div>`;
+      : `<div class="muted"><span class="${cls}">باقي ${K(lim - sp)}${r >= .85 ? ' · قربت تخلص' : ''}</span>${tail || ''}${crTxt}</div>`;
   } else note = `<div class="muted">${extra || 'ما حددت مبلغ لهالفئة'}</div>`;
-  return `<div class="bc"><div class="h"><span><i class="dot" style="--c:${esc(c.color)}"></i>${esc(c.name)}</span><span class="amts"><b class="${c.limit && sp > lim ? 'over' : ''}">${kd(sp)}</b>${c.limit ? ' <span class="muted">/ ' + kd(lim) + '</span>' : ''}</span></div>${bar}${note}</div>`;
+  return `<div class="bc" data-catp="${esc(c.id)}"><div class="h"><span><i class="dot" style="--c:${esc(c.color)}"></i>${esc(c.name)}</span><span class="amts"><b class="${c.limit && sp > lim ? 'over' : ''}">${kd(sp)}</b>${c.limit ? ' <span class="muted">/ ' + kd(lim) + '</span>' : ''}</span></div>${bar}${note}</div>`;
 }
 function rStats() {
   for (const b of $('seg').children) b.classList.toggle('on', b.dataset.m === sMode);
@@ -358,6 +391,7 @@ function rWeek() {
   h += wc.length ? wc.map(c => barRow(c, bc[c.id] || 0, effLim(c, ws), carry(c, ws))).join('') : '<div class="empty">ما في فئات أسبوعية</div>';
   h += `<div class="row"><span>مصاريف شهرية صارت هالأسبوع</span>${K(all - sp)}</div>`;
   h += `<div class="row"><span><b>كل مصاريف الأسبوع</b></span>${K(all)}</div>`;
+  if (wOff < 0) h += `<div class="btns"><button class="sec" data-wsum="${from}">ملخص هالأسبوع</button></div>`;
   const prev = [];
   for (let k = 1; k <= 4; k++) { const s = addDays(ws, -7 * k); prev.push([k, sumBy(ymd(s), ymd(addDays(s, 6)), isW), weekLim(s)]); }
   const mx = Math.max(sp, L, ...prev.map(p => p[1]), 1);
@@ -373,9 +407,9 @@ function donut(bc, total) {
   const gap = rows.length > 1 ? 1.2 : 0;
   const stops = rows.map(([id, v]) => { const s = acc / total * 360; acc += v; const e = acc / total * 360; return `${esc(cat(id).color)} ${s.toFixed(2)}deg ${(e - gap).toFixed(2)}deg,transparent ${(e - gap).toFixed(2)}deg ${e.toFixed(2)}deg`; });
   const top = rows.slice(0, 5), rest = rows.slice(5).reduce((t, [, v]) => t + v, 0);
-  const lg = (color, name, v) => `<div class="lg"><i class="dot" style="--c:${color}"></i><span>${name}</span>${K(v)}<span class="muted">${Math.round(v / total * 100)}%</span></div>`;
+  const lg = (color, name, v, id) => `<div class="lg"${id ? ' data-catp="' + esc(id) + '"' : ''}><i class="dot" style="--c:${color}"></i><span>${name}</span>${K(v)}<span class="muted">${Math.round(v / total * 100)}%</span></div>`;
   return `<div class="donutw"><div class="donut" style="background:conic-gradient(${stops.join(',')})"><div><b class="num">${Math.round(total / 1000)}</b><span>د.ك</span></div></div>
-    <div class="legend">${top.map(([id, v]) => lg(esc(cat(id).color), esc(cat(id).name), v)).join('')}${rest ? lg('#8e99cc', 'الباقي', rest) : ''}</div></div>`;
+    <div class="legend">${top.map(([id, v]) => lg(esc(cat(id).color), esc(cat(id).name), v, id)).join('')}${rest ? lg('#8e99cc', 'الباقي', rest) : ''}</div></div>`;
 }
 function rMonth() {
   const per = perOf(mOff), [a, b] = per, from = ymd(a), to = ymd(b);
@@ -752,10 +786,121 @@ function openBackup() {
   $('b-file').addEventListener('change', async e => { const f = e.target.files[0]; if (f) restore(await f.text()); });
 }
 
+/* ---------- الباقي لكل الفئات + ملخص الأسبوع + صفحة الفئة ---------- */
+const daysTxt = n => n === 1 ? 'يوم واحد' : n === 2 ? 'يومين' : n <= 10 ? n + ' أيام' : n + ' يوم';
+const timesTxt = n => n === 1 ? 'مرة' : n === 2 ? 'مرتين' : n <= 10 ? n + ' مرات' : n + ' مرة';
+const ofCat = c => i => cat(i.c).id === c.id;
+function openLeft() {
+  const t = todayD(), sec = (type, title) => {
+    const [a, b] = spanOf(type, t), dl = Math.round((b - t) / 864e5) + 1, cs = S.cats.filter(c => c.type === type);
+    if (!cs.length) return '';
+    return `<div class="sl"><b>${title}</b><span class="muted">${esc(fmtDM(a))} – ${esc(fmtDM(b))} · باقي ${daysTxt(dl)}</span></div>` + cs.map(c => {
+      const sp = sumBy(ymd(a), ymd(b), ofCat(c)), lim = effLim(c, a), left = lim - sp;
+      const tail = type === 'w' && c.limit && left > 0 && dl > 1 ? ` · يعني ${K(Math.floor(left / dl))} باليوم` : '';
+      return barRow(c, sp, lim, carry(c, a), c.limit ? '' : 'صرفت عليها بدون حد', tail);
+    }).join('');
+  };
+  openSheet(head('شكثر باقي لك؟') + sec('w', 'هالأسبوع') + sec('m', 'هالشهر') + '<p class="muted" style="margin-top:10px">اضغط على أي فئة عشان تشوف تفاصيلها</p>');
+}
+$('wk').addEventListener('click', openLeft);
+$('wk').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLeft(); } });
+
+// يطلع مرة وحدة أول ما يفتح التطبيق بأسبوع جديد (الأسبوع يبدأ السبت)
+function checkWeekSum() {
+  const cw = wkStart(todayD()), ws = ymd(cw);
+  if (S.sumSeen === ws) return;
+  const first = S.sumSeen < ws;
+  S.sumSeen = ws; save();
+  const p = addDays(cw, -7);
+  if (first && !sheetOpen && S.items.some(i => i.d >= ymd(p) && i.d <= ymd(addDays(p, 6)))) openWeekSum(p);
+}
+function openWeekSum(ws) {
+  const we = addDays(ws, 6), from = ymd(ws), to = ymd(we);
+  const lc = S.cats.filter(c => c.type === 'w' && c.limit), all = sumBy(from, to), sp = sumBy(from, to, isW), L = weekLim(ws);
+  let h = head('ملخص الأسبوع' + (ymd(addDays(wkStart(todayD()), -7)) === from ? ' اللي فات' : '')) +
+    `<div class="muted" style="margin:-6px 2px 10px">${esc(fmtDM(ws))} – ${esc(fmtDM(we))}</div>`;
+  if (lc.length) {
+    const left = L - sp;
+    h += `<div class="hero ${left < 0 ? 'bad-h' : 'good-h'}"><div class="muted">${left < 0 ? 'تعديت مخصص الأسبوع بـ' : 'وفرت من مخصص الأسبوع'}</div>
+      <div class="big ${left < 0 ? 'neg' : 'g'}"><span class="num">${kd(Math.abs(left))}</span> <small>د.ك</small></div>
+      <div class="bar"><i style="width:${L > 0 ? Math.min(100, sp / L * 100).toFixed(1) : 100}%;--bc:${left < 0 ? 'var(--r)' : 'var(--g)'}"></i></div>
+      <div class="muted">صرفت ${K(sp)} من ${K(L)}</div></div>`;
+    h += '<div class="lbl">الفئات</div><div class="set">' + lc.map(c => {
+      const s = sumBy(from, to, ofCat(c)), lim = effLim(c, ws), ok = s <= lim;
+      return `<div class="r" data-catp="${esc(c.id)}"><span class="d"><b class="${ok ? 'ok' : 'no'}">${ok ? '✓' : '✗'}</b>${esc(c.name)}</span>${ok ? `<span class="muted">باقي <b class="num">${kd(lim - s)}</b></span>` : `<span class="over">تعديت <b class="num">${kd(s - lim)}</b></span>`}</div>`;
+    }).join('') + '</div>';
+  } else {
+    h += `<div class="hero"><div class="muted">صرفت هالأسبوع</div><div class="big"><span class="num">${kd(all)}</span> <small>د.ك</small></div></div>`;
+  }
+  const items = S.items.filter(i => i.d >= from && i.d <= to), byDay = {};
+  for (const i of items) byDay[i.d] = (byDay[i.d] || 0) + i.a;
+  const rows = [];
+  const md = Object.entries(byDay).sort((a, b) => b[1] - a[1])[0];
+  if (md) rows.push(['أكثر يوم صرفت فيه', esc(DAYS[parseD(md[0]).getDay()]) + ' · ' + K(md[1])]);
+  const big = items.slice().sort((a, b) => b.a - a.a)[0];
+  if (big) rows.push(['أكبر مصروف', esc(big.n || cat(big.c).name) + ' · ' + K(big.a)]);
+  if (lc.length) rows.push(['كل مصاريف الأسبوع', K(all)]);
+  const pa = addDays(ws, -7), pAll = sumBy(ymd(pa), ymd(addDays(pa, 6)));
+  if (pAll > 0) {
+    const pct = Math.round((all - pAll) / pAll * 100);
+    rows.push(['مقارنة بالأسبوع اللي قبله', pct < 0 ? `<span class="good">↓ أقل بـ ${-pct}%</span>` : pct > 0 ? `<span class="over">↑ أكثر بـ ${pct}%</span>` : '<span class="muted">نفس الشي</span>']);
+  }
+  if (rows.length) h += '<div class="lbl">سوالف الأسبوع</div><div class="set">' + rows.map(([a, b]) => `<div class="r"><span>${a}</span><span>${b}</span></div>`).join('') + '</div>';
+  h += `<div class="btns"><button class="pri" data-x>${ymd(wkStart(todayD())) === ymd(addDays(ws, 7)) ? 'يلا، أسبوع جديد' : 'تمام'}</button></div>`;
+  openSheet(h);
+}
+
+// صفحة الفئة: مقارنة بالشهر اللي قبل، آخر 6 شهور، كم تكلفك بالسنة، ووين تصرف أكثر
+function openCatPage(id) {
+  const c = S.cats.find(x => x.id === id); if (!c) return;
+  const mine = ofCat(c), first = S.items.reduce((m, i) => !m || i.d < m ? i.d : m, '');
+  const per = k => { const [a, b] = perOf(k); return sumBy(ymd(a), ymd(b), mine); };
+  const cur = per(0), prev = per(-1);
+  let chg = '';
+  if (prev > 0) { const pct = Math.round((cur - prev) / prev * 100); chg = pct < 0 ? `<div class="chg good">↓ ${-pct}%</div>` : pct > 0 ? `<div class="chg over">↑ ${pct}%</div>` : '<div class="chg muted">=</div>'; }
+  let h = `<h3><span class="d"><i class="dot" style="--c:${esc(c.color)}"></i>${esc(c.name)}</span><button class="x" data-x aria-label="إغلاق">✕</button></h3>
+    <div class="duo"><div><div class="muted">هالشهر</div><b class="num">${kd(cur)}</b></div><div><div class="muted">الشهر اللي قبل</div><b class="num">${kd(prev)}</b></div>${chg}</div>`;
+  if (c.type === 'w') {
+    const cw = wkStart(todayD()); let t = 0, n = 0;
+    for (let k = 1; k <= 4; k++) { const a = addDays(cw, -7 * k); if (first && ymd(addDays(a, 6)) >= first) { t += sumBy(ymd(a), ymd(addDays(a, 6)), mine); n++; } }
+    if (n) h += `<div class="muted" style="margin:6px 2px 0">معدلك بالأسبوع ${K(Math.round(t / n))}${c.limit ? ' · المخصص ' + K(c.limit) : ''}</div>`;
+  }
+  const tr = []; for (let k = 5; k >= 0; k--) { const p = perOf(k * -1); tr.push([perShort(p), sumBy(ymd(p[0]), ymd(p[1]), mine)]); }
+  const mx = Math.max(1, ...tr.map(x => x[1]));
+  h += '<div class="lbl">آخر 6 شهور</div><div class="trend">' + tr.map(([nm, v], i) => `<div class="tb"><span class="num tv">${shortNum(v)}</span><i style="height:${Math.max(2, v / mx * 100).toFixed(0)}%;background:${i === 5 ? 'var(--y)' : esc(c.color)}"></i><span>${nm}</span></div>`).join('') + '</div>';
+  let ys = 0, yn = 0;
+  for (let k = 1; k <= 6; k++) { const [a, b] = perOf(-k); if (first && ymd(b) >= first) { ys += sumBy(ymd(a), ymd(b), mine); yn++; } }
+  if (yn && ys) h += `<div class="yr"><span>تكلفك بالسنة تقريباً<br><span class="muted">على معدل آخر ${yn === 1 ? 'شهر' : yn === 2 ? 'شهرين' : yn + ' شهور'}</span></span><b><span class="num">${Math.round(ys / yn * 12 / 1000).toLocaleString('en-US')}</span> <small>د.ك</small></b></div>`;
+  const from = ymd(perOf(-2)[0]), g = {};
+  for (const i of S.items) if (i.d >= from && mine(i)) {
+    const k = (i.n || '').trim().toLowerCase();
+    (g[k] = g[k] || {n: (i.n || '').trim(), c: 0, a: 0}).c++; g[k].a += i.a;
+  }
+  const named = Object.entries(g).filter(([k]) => k).map(([, v]) => v).sort((a, b) => b.a - a.a);
+  if (named.length) {
+    const top = named.slice(0, 5), restN = named.slice(5), none = g[''];
+    const rest = restN.reduce((t, v) => ({c: t.c + v.c, a: t.a + v.a}), {c: (none || {}).c || 0, a: (none || {}).a || 0});
+    h += '<div class="lbl">وين تصرف أكثر · آخر 3 شهور</div><div class="set">' +
+      top.map(v => `<div class="r"><span>${esc(v.n)} <span class="muted">· ${timesTxt(v.c)}</span></span>${K(v.a)}</div>`).join('') +
+      (rest.c ? `<div class="r"><span class="muted">${restN.length ? 'الباقي' : 'بدون ملاحظة'} · ${timesTxt(rest.c)}</span>${K(rest.a)}</div>` : '') + '</div>';
+  }
+  h += `<div class="btns"><button class="sec" id="cp-all">كل مصاريف ${esc(c.name)} ‹</button></div>`;
+  openSheet(h);
+  $('cp-all').addEventListener('click', () => {
+    closeSheet(); S.listMode = 'list'; save(); qcWant = c.id; $('q').value = ''; lOff = 0; go('list');
+  });
+}
+$('stats').addEventListener('click', e => {
+  const b = e.target.closest('[data-catp]'); if (b) return openCatPage(b.dataset.catp);
+  const w = e.target.closest('[data-wsum]'); if (w) openWeekSum(parseD(w.dataset.wsum));
+});
+$('sheet').addEventListener('click', e => { const b = e.target.closest('[data-catp]'); if (b) openCatPage(b.dataset.catp); });
+
 /* ---------- start ---------- */
 // لو انفتح التطبيق بعد منتصف الليل، يحدث "اليوم"
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !sheetOpen) render(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !sheetOpen) { render(); checkWeekSum(); } });
 addEventListener('storage', e => { if (e.key === KEY) { try { const n = migrate(JSON.parse(e.newValue)); if (n) { S = n; render(); } } catch (er) {} } });
 go('add');
+checkWeekSum();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }

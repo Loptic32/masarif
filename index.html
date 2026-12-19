@@ -26,7 +26,7 @@
     <button class="chip" data-m="yest">أمس</button>
     <label class="chip datechip" data-m="other"><span id="dlabel">تاريخ ثاني…</span><input type="date" id="dpick" aria-label="اختيار التاريخ"></label>
   </div>
-  <div class="wk" id="wk"></div>
+  <div class="wk" id="wk" role="button" tabindex="0" aria-label="شكثر باقي لك في كل فئة"></div>
   <div id="pend"></div>
   <div class="paym" id="paym"></div>
   <label class="amt" id="amtBox"><input id="amt" inputmode="decimal" autocomplete="off" placeholder="0.000" aria-label="المبلغ"><span>د.ك</span></label>
@@ -41,9 +41,13 @@
 
 <section id="v-list" class="view" hidden>
   <div class="seg" id="lseg"><button data-m="cal">تقويم</button><button data-m="list">قائمة</button></div>
-  <div class="mnav"><button class="arr" id="lPrev" aria-label="الشهر اللي قبل">›</button><b id="lMonth"></b><button class="arr" id="lNext" aria-label="الشهر اللي بعد">‹</button></div>
+  <div class="mnav" id="lnav"><button class="arr" id="lPrev" aria-label="الشهر اللي قبل">›</button><b id="lMonth"></b><button class="arr" id="lNext" aria-label="الشهر اللي بعد">‹</button></div>
   <div id="cal"></div>
-  <div class="filters" id="filters"><input id="q" class="field" placeholder="بحث في الملاحظات والفئات…" aria-label="بحث"><select id="qc" class="field" aria-label="الفئة"></select></div>
+  <div id="filters">
+    <div class="filters"><label class="srch"><input id="q" class="field" placeholder="بحث: ملاحظة، فئة أو مبلغ…" aria-label="بحث" autocomplete="off"><button id="qx" type="button" aria-label="مسح البحث" hidden>✕</button></label><select id="qc" class="field" aria-label="الفئة"></select></div>
+    <div class="seg2" id="qscope" hidden><button data-s="all">كل الشهور</button><button data-s="month">هالشهر بس</button></div>
+    <div class="paym" id="qpay" hidden></div>
+  </div>
   <div id="list"></div>
 </section>
 

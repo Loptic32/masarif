@@ -200,3 +200,30 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .sw2{width:50px;height:30px;border-radius:15px;background:var(--line);position:relative;flex:none;transition:background .15s}
 .sw2::after{content:"";position:absolute;top:3px;right:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:right .15s}
 .tgl.on .sw2{background:var(--g)}.tgl.on .sw2::after{right:23px}
+
+/* ---------- v3 ---------- */
+#toastMsg{display:flex;flex-direction:column;line-height:1.35}
+#toastMsg small{font-size:13.5px;font-weight:500}
+#toast.bad{background:var(--r);color:#fff}
+#toast.bad #toastUndo{background:#fff;color:var(--r)}
+.wk{cursor:pointer}.wk .sp{flex:1}.wk .tap{font-size:18px;line-height:1;opacity:.8}
+.sl{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:12px 2px 0}
+.sl:first-of-type{margin-top:4px}
+#sheet .bc,.lg[data-catp],[data-catp]{cursor:pointer}
+#sheet .set,#sheet .hero,#sheet .trend{background:var(--s3)}
+.set .r .d,#sheet h3 .d{display:flex;gap:8px;align-items:center}
+.ok,.no{width:22px;height:22px;border-radius:50%;display:inline-grid;place-items:center;font-size:13px;flex:none}
+.ok{background:var(--g);color:var(--bg)}.no{background:var(--r);color:#fff}
+.hero.good-h{box-shadow:inset 0 0 0 1.5px var(--g)}.hero.bad-h{box-shadow:inset 0 0 0 1.5px var(--r)}
+.hero .big.g{color:var(--g)}
+.duo{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:center;background:var(--s3);border-radius:14px;padding:10px 14px}
+.duo b{font-size:21px}.chg{font-size:19px;font-weight:700;direction:ltr}
+.yr{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--s3);border-radius:14px;padding:10px 14px;box-shadow:inset 0 0 0 1.5px var(--y);margin-top:8px}
+.yr b{color:var(--y);font-size:22px;white-space:nowrap}.yr small{font-size:13px;color:var(--mut)}
+.srch{position:relative;flex:1;display:block}
+.srch .field{padding-left:40px}
+#qx{position:absolute;left:4px;top:50%;transform:translateY(-50%);width:36px;height:36px;border-radius:10px;color:var(--mut)}
+#qscope{margin:2px 0 6px}
+#qpay{margin:0 0 4px}
+.sum{display:flex;justify-content:space-between;align-items:center;background:var(--s1);border-radius:12px;padding:8px 12px;font-weight:700;margin-top:4px}
+.tagd{font-size:11.5px;color:var(--mut2);flex:none;white-space:nowrap}
