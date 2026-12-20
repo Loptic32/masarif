@@ -53,6 +53,8 @@ function migrate(s) {
   s.goals = Array.isArray(s.goals) ? s.goals : [];
   if (!s.methods.some(m => m.id === s.lastP)) s.lastP = s.methods[0].id;
   s.listMode = s.listMode === 'list' ? 'list' : 'cal';
+  s.incomes = Array.isArray(s.incomes) ? s.incomes : [];
+  s.incTypes = Array.isArray(s.incTypes) && s.incTypes.length ? s.incTypes : [['bonus','💼','بونص'],['gift','🎁','هدية'],['sale','🏷️','بيع'],['trans','💸','تحويل وصلني'],['other','➕','ثاني']].map(([id, icon, name]) => ({id, icon, name}));
   if (typeof s.sumSeen !== 'string') s.sumSeen = ymd(wkStart(todayD()));
   return s;
 }
@@ -70,6 +72,8 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 const cat = id => S.cats.find(c => c.id === id) || S.cats.find(c => c.id === 'other');
 const meth = id => S.methods.find(m => m.id === id);
 const sumBy = (from, to, pred) => S.items.reduce((t, i) => i.d >= from && i.d <= to && (!pred || pred(i)) ? t + i.a : t, 0);
+const incT = id => S.incTypes.find(t => t.id === id) || {id: '', icon: '➕', name: 'دخل'};
+const incSum = (from, to) => S.incomes.reduce((t, x) => x.d >= from && x.d <= to ? t + x.a : t, 0);
 const byCat = (from, to) => { const m = {}; for (const i of S.items) if (i.d >= from && i.d <= to) m[cat(i.c).id] = (m[cat(i.c).id] || 0) + i.a; return m; };
 const isW = i => cat(i.c).type === 'w';
 
@@ -150,8 +154,13 @@ function itemRow(i, withDate) {
   const c = cat(i.c), m = meth(i.p);
   return `<button class="row" data-item="${esc(i.id)}"><span class="d"><i class="dot" style="--c:${esc(c.color)}"></i>${esc(c.name)}${i.n ? ' <span class="muted">· ' + esc(i.n) + '</span>' : ''}</span>${withDate ? '<span class="tagd">' + esc(fmtDM(parseD(i.d))) + '</span>' : ''}${m && S.methods.length > 1 ? '<span class="tagm">' + esc(m.name) + '</span>' : ''}${K(i.a)}</button>`;
 }
+function incRow(x, withDate) {
+  const t = incT(x.t);
+  return `<button class="row inc" data-inc="${esc(x.id)}"><span class="d"><span class="ie">${esc(t.icon)}</span>${esc(t.name)}${x.n ? ' <span class="muted">· ' + esc(x.n) + '</span>' : ''}</span>${withDate ? '<span class="tagd">' + esc(fmtDM(parseD(x.d))) + '</span>' : ''}<b class="num good">+${kd(x.a)}</b></button>`;
+}
 document.addEventListener('click', e => {
-  const r = e.target.closest('[data-item]'); if (r) openItem(r.dataset.item);
+  const r = e.target.closest('[data-item]'); if (r) return openItem(r.dataset.item);
+  const n = e.target.closest('[data-inc]'); if (n) openIncome(n.dataset.inc);
 });
 
 /* ---------- recurring (مصاريف ثابتة) ---------- */
@@ -219,7 +228,7 @@ function rAdd() {
     : '<span class="hint">تقدر تضيف اختصارات من الإعدادات</span>';
   const items = S.items.filter(i => i.d === addDate).sort((a, b) => b.t - a.t);
   $('dayTitle').innerHTML = (addDate === today() ? 'مصاريف اليوم' : 'مصاريف ' + esc(fmtDay(parseD(addDate)))) + ' — ' + K(items.reduce((t, i) => t + i.a, 0));
-  $('dayList').innerHTML = items.length ? items.map(itemRow).join('') : '<div class="empty">ما سجلت شي لهاليوم</div>';
+  $('dayList').innerHTML = items.length ? items.map(i => itemRow(i)).join('') : '<div class="empty">ما سجلت شي لهاليوم</div>';
 }
 $('dchips').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; // "تاريخ ثاني" يفتح التقويم مباشرة
@@ -299,20 +308,24 @@ function rList() {
   const items = S.items.filter(i => (all || (i.d >= from && i.d <= to)) && (!qc || cat(i.c).id === qc) && (!qPay || i.p === qPay) &&
     (!q || (i.n || '').toLowerCase().includes(q) || cat(i.c).name.toLowerCase().includes(q) || (qa && i.a === qa)))
     .sort((a, b) => a.d === b.d ? b.t - a.t : a.d < b.d ? 1 : -1);
-  if (!items.length) { $('list').innerHTML = '<div class="empty">ما في مصاريف' + (filt ? ' تطابق البحث' + (all ? '' : ' بهالشهر') : ' بهالشهر') + '</div>'; return; }
+  const incs = qc || qPay ? [] : S.incomes.filter(x => (all || (x.d >= from && x.d <= to)) &&
+    (!q || (x.n || '').toLowerCase().includes(q) || incT(x.t).name.toLowerCase().includes(q) || (qa && x.a === qa)));
+  if (!items.length && !incs.length) { $('list').innerHTML = '<div class="empty">ما في مصاريف' + (filt ? ' تطابق البحث' + (all ? '' : ' بهالشهر') : ' بهالشهر') + '</div>'; return; }
   const total = items.reduce((t, i) => t + i.a, 0);
   let h = filt ? `<div class="sum"><span>${items.length === 1 ? 'نتيجة وحدة' : items.length + ' نتيجة'}${all ? ' في كل الشهور' : ''}</span>${K(total)}</div>`
     : `<div class="dh"><span>المجموع (${items.length})</span>${K(total)}</div>`;
   const key = all ? i => i.d.slice(0, 7) : i => i.d;
+  const ent = [...items.map(i => ({i})), ...incs.map(x => ({x}))].sort((a, b) => { const A = a.i || a.x, B = b.i || b.x; return A.d === B.d ? (a.x ? -1 : 0) - (b.x ? -1 : 0) || (B.t || B.ts || 0) - (A.t || A.ts || 0) : A.d < B.d ? 1 : -1; });
   let g = '';
-  for (const i of items) {
-    if (key(i) !== g) {
-      g = key(i);
-      const grp = items.filter(x => key(x) === g), sum = grp.reduce((t, x) => t + x.a, 0);
+  for (const e of ent) {
+    const o = e.i || e.x;
+    if (key(o) !== g) {
+      g = key(o);
+      const grp = items.filter(x => key(x) === g), sum = grp.reduce((t, x) => t + x.a, 0), isum = incs.reduce((t, x) => key(x) === g ? t + x.a : t, 0);
       const lab = all ? MONTHS[+g.slice(5) - 1] + ' ' + g.slice(0, 4) + ` <span class="muted">(${grp.length})</span>` : esc(fmtDay(parseD(g)));
-      h += `<div class="dh"><span>${lab}</span>${K(sum)}</div>`;
+      h += `<div class="dh"><span>${lab}</span><span>${grp.length ? K(sum) : ''}${isum ? ' <span class="good num">+' + kd(isum) + '</span>' : ''}</span></div>`;
     }
-    h += itemRow(i, all);
+    h += e.i ? itemRow(e.i, all) : incRow(e.x, all);
   }
   $('list').innerHTML = h;
 }
@@ -320,6 +333,7 @@ const shortNum = f => { const v = f / 1000; return v >= 100 ? Math.round(v) + ''
 function rCal(m, from, to) {
   const tot = {}, td = today();
   for (const i of S.items) if (i.d >= from && i.d <= to) tot[i.d] = (tot[i.d] || 0) + i.a;
+  const incD = {}; for (const x of S.incomes) if (x.d >= from && x.d <= to) incD[x.d] = 1;
   const mx = Math.max(1, ...Object.values(tot));
   const lead = (m.getDay() + 1) % 7, dim = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
   if (!calSel || calSel < from || calSel > to) calSel = td >= from && td <= to ? td : null;
@@ -328,16 +342,17 @@ function rCal(m, from, to) {
   for (let d = 1; d <= dim; d++) {
     const k = ymd(new Date(m.getFullYear(), m.getMonth(), d)), v = tot[k] || 0;
     const lvl = !v ? 0 : v / mx < .34 ? 1 : v / mx < .67 ? 2 : 3;
-    h += `<button class="cd l${lvl}${k === td ? ' today' : ''}${k === calSel ? ' sel' : ''}${k > td ? ' fut' : ''}" data-day="${k}" ${k > td ? 'disabled' : ''}><b>${d}</b>${v ? '<span class="num">' + shortNum(v) + '</span>' : ''}</button>`;
+    h += `<button class="cd l${lvl}${k === td ? ' today' : ''}${k === calSel ? ' sel' : ''}${k > td ? ' fut' : ''}" data-day="${k}" ${k > td ? 'disabled' : ''}>${incD[k] ? '<i class="idot"></i>' : ''}<b>${d}</b>${v ? '<span class="num">' + shortNum(v) + '</span>' : ''}</button>`;
   }
   h += '</div>';
   $('cal').innerHTML = `<div class="calw">${h}</div>`;
   const total = Object.values(tot).reduce((a, b) => a + b, 0);
   let l = `<div class="dh"><span>مجموع الشهر</span>${K(total)}</div>`;
   if (calSel) {
-    const items = S.items.filter(i => i.d === calSel).sort((a, b) => b.t - a.t);
-    l += `<div class="dh"><span>${esc(fmtDay(parseD(calSel)))}</span>${K(tot[calSel] || 0)}</div>` +
-      (items.length ? items.map(itemRow).join('') : '<div class="empty">ما في مصاريف بهاليوم</div>');
+    const items = S.items.filter(i => i.d === calSel).sort((a, b) => b.t - a.t), incs = S.incomes.filter(x => x.d === calSel);
+    const isum = incs.reduce((t, x) => t + x.a, 0);
+    l += `<div class="dh"><span>${esc(fmtDay(parseD(calSel)))}</span><span>${K(tot[calSel] || 0)}${isum ? ' <span class="good num">+' + kd(isum) + '</span>' : ''}</span></div>` +
+      incs.map(x => incRow(x)).join('') + (items.length ? items.map(i => itemRow(i)).join('') : incs.length ? '' : '<div class="empty">ما في مصاريف بهاليوم</div>');
   } else l += '<div class="empty">اضغط على يوم عشان تشوف مصاريفه</div>';
   $('list').innerHTML = l;
 }
@@ -416,21 +431,26 @@ function rMonth() {
   $('sRange').textContent = perLabel(per);
   $('sNext').disabled = mOff >= 0;
   const bc = byCat(from, to), all = sumBy(from, to);
-  const pp = perOf(mOff - 1), prevAll = sumBy(ymd(pp[0]), ymd(pp[1]));
-  let h = `<div class="hero"><div class="muted">${S.salary ? 'المعاش ' + K(S.salary) + ' · ' : ''}صرفت ${mOff === 0 ? 'لين الحين' : 'بهالشهر'}</div>
+  const pp = perOf(mOff - 1), prevAll = sumBy(ymd(pp[0]), ymd(pp[1])), inc = incSum(from, to), IN = S.salary + inc;
+  let h = `<div class="hero"><div class="muted">صرفت ${mOff === 0 ? 'لين الحين' : 'بهالشهر'}</div>
     <div class="big"><span class="num">${kd(all)}</span> <small>د.ك</small></div>`;
-  if (S.salary) {
+  if (IN) h += `<div class="io"><div><span class="muted">المعاش</span><b class="num">${kd(S.salary)}</b></div><div><span class="muted">دخل إضافي</span><b class="num good">+${kd(inc)}</b></div></div>`;
+  if (IN) {
     if (mOff === 0) {
       const days = Math.round((b - a) / 864e5) + 1;
       const proj = S.cats.reduce((t, c) => { const s = bc[c.id] || 0, lim = c.type === 'w' ? Math.round(c.limit * days / 7) : effLim(c, a); return t + Math.max(s, lim); }, 0);
-      const sv = S.salary - proj;
+      const sv = IN - proj;
       h += `<div class="muted">المتوقع يتوفر لك آخر الشهر: <b class="num ${sv < 0 ? 'over' : 'good'}">≈ ${kd(sv)}</b></div>`;
     } else {
-      const sv = S.salary - all;
+      const sv = IN - all;
       h += `<div class="muted">توفر لك: <b class="num ${sv < 0 ? 'over' : 'good'}">${kd(sv)}</b></div>`;
     }
   }
   h += `<div class="muted">الشهر اللي قبل: ${K(prevAll)}</div></div>`;
+  if (inc) {
+    const bt = {}; for (const x of S.incomes) if (x.d >= from && x.d <= to) bt[incT(x.t).id] = (bt[incT(x.t).id] || 0) + x.a;
+    h += '<div class="lbl">الدخل الإضافي بهالشهر</div><div class="set">' + Object.entries(bt).sort((a, b) => b[1] - a[1]).map(([id, v]) => `<div class="r"><span>${esc(incT(id).icon)} ${esc(incT(id).name)}</span><b class="num good">+${kd(v)}</b></div>`).join('') + '</div>';
+  }
   h += '<div class="lbl">وين راحت فلوسك</div>' + donut(bc, all);
   const mc = S.cats.filter(c => c.type === 'm'), wc = S.cats.filter(c => c.type === 'w');
   h += '<div class="lbl">المصاريف الشهرية</div>' + (mc.length ? mc.map(c => barRow(c, bc[c.id] || 0, effLim(c, a), carry(c, a))).join('') : '<div class="empty">ما في فئات شهرية</div>');
@@ -465,10 +485,16 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-dep]
 
 /* ---------- prefs ---------- */
 const HD = '<span class="hd" aria-label="اسحب لتغيير الترتيب">≡</span>';
+let catsAll = false;
+const CAT_SHOW = 4;
 function rPrefs() {
   if (document.activeElement !== $('salary')) $('salary').value = amtStr(S.salary);
   if (document.activeElement !== $('startDay')) $('startDay').value = S.startDay;
-  $('catList').innerHTML = S.cats.map(c => `<div class="cr srt" data-cat="${esc(c.id)}">${HD}<i class="sw" style="--c:${esc(c.color)}"></i><span class="nm">${esc(c.name)}${c.roll && c.limit ? ' <span class="muted">· ترحيل</span>' : ''}</span>${c.limit ? K(c.limit) : '<span class="muted">بدون مبلغ</span>'}<span class="tg ${c.type}">${c.type === 'w' ? 'أسبوعي' : 'شهري'}</span><span class="chev">‹</span></div>`).join('') +
+  const [pa, pb] = perOf(0), inc = incSum(ymd(pa), ymd(pb));
+  $('incRow').innerHTML = `<span>الدخل الإضافي هالشهر <span class="muted">(${S.incomes.length ? S.incomes.filter(x => x.d >= ymd(pa) && x.d <= ymd(pb)).length : 0})</span></span><span><b class="num good">+${kd(inc)}</b> <span class="chev">‹</span></span>`;
+  const more = S.cats.length > CAT_SHOW + 1;
+  $('catList').innerHTML = (more && !catsAll ? S.cats.slice(0, CAT_SHOW) : S.cats).map(c => `<div class="cr srt" data-cat="${esc(c.id)}">${HD}<i class="sw" style="--c:${esc(c.color)}"></i><span class="nm">${esc(c.name)}${c.roll && c.limit ? ' <span class="muted">· ترحيل</span>' : ''}</span>${c.limit ? K(c.limit) : '<span class="muted">بدون مبلغ</span>'}<span class="tg ${c.type}">${c.type === 'w' ? 'أسبوعي' : 'شهري'}</span><span class="chev">‹</span></div>`).join('') +
+    (more ? `<button class="morerow" id="catMore">${catsAll ? 'عرض أقل ⌃' : 'عرض كل الفئات (' + S.cats.length + ') ⌄'}</button>` : '') +
     '<button class="addrow" data-cat="">+ إضافة فئة</button>';
   const plan = monthPlan(), ann = annualMonthly(), tot = plan + ann;
   $('plan').innerHTML = `<div class="r"><span>مخصص للصرف بالشهر</span><span class="num">≈ ${kd(plan)}</span></div>` +
@@ -494,6 +520,9 @@ $('startDay').addEventListener('change', e => {
 });
 const onRow = (id, attr, fn) => $(id).addEventListener('click', e => { if (e.target.closest('.hd')) return; const b = e.target.closest('[' + attr + ']'); if (b) fn(b.getAttribute(attr)); });
 onRow('catList', 'data-cat', id => openCat(id));
+$('catList').addEventListener('click', e => { if (e.target.closest('#catMore')) { catsAll = !catsAll; rPrefs(); } });
+$('incAdd').addEventListener('click', () => openIncome());
+$('incRow').addEventListener('click', openIncomes);
 onRow('preList', 'data-pre', id => openPreset(id));
 onRow('recList', 'data-rec', id => openRec(id));
 onRow('annList', 'data-ann', id => openAnnual(id));
@@ -737,6 +766,62 @@ function openDeposit(id) {
   $('d-sub').addEventListener('click', () => go2(-1));
 }
 
+/* ---------- الدخل الإضافي ---------- */
+function openIncome(id) {
+  const ex = S.incomes.find(x => x.id === id);
+  const x = ex ? {...ex} : {id: uid(), a: 0, t: S.incTypes[0].id, d: today(), n: ''};
+  if (!S.incTypes.some(t => t.id === x.t)) x.t = S.incTypes[S.incTypes.length - 1].id;
+  openSheet(head(ex ? 'تعديل الدخل' : 'دخل جديد') + `<label class="amt ing"><input id="i-a" inputmode="decimal" autocomplete="off" placeholder="0.000" value="${amtStr(x.a)}" aria-label="المبلغ"><span>د.ك</span></label>
+    <div class="lbl">النوع</div><div class="tchips" id="i-t">${S.incTypes.map(t => `<button class="tchip${t.id === x.t ? ' on' : ''}" data-id="${esc(t.id)}">${esc(t.icon)} ${esc(t.name)}</button>`).join('')}</div>
+    <label class="f"><span>التاريخ</span><input id="i-d" type="date" value="${esc(x.d)}"></label>` + txtFld('ملاحظة', 'i-n', x.n, 'اختياري') + `
+    <div class="btns"><button class="pri gbtn" id="i-save">حفظ</button>${ex ? delBtn('i-del') : ''}</div>`);
+  if (!ex) setTimeout(() => $('i-a') && $('i-a').focus(), 50);
+  pick($('i-t'), '.tchip', () => x.t, v => x.t = v);
+  $('i-save').addEventListener('click', () => {
+    x.a = parseAmt($('i-a').value); x.d = $('i-d').value; x.n = $('i-n').value.trim();
+    if (!x.a) { $('i-a').focus(); return toast('اكتب مبلغ صحيح'); }
+    if (!x.d) return toast('اختار التاريخ');
+    if (!ex) x.ts = Date.now();
+    closeSheet();
+    change(() => { if (ex) Object.assign(ex, x); else S.incomes.push(x); }, 'تم حفظ دخل +' + kd(x.a) + ' — ' + incT(x.t).name);
+  });
+  if (ex) twoTap($('i-del'), () => { closeSheet(); change(() => S.incomes = S.incomes.filter(y => y.id !== id), 'تم حذف الدخل'); });
+}
+function openIncomes() {
+  const list = S.incomes.slice().sort((a, b) => a.d === b.d ? (b.ts || 0) - (a.ts || 0) : a.d < b.d ? 1 : -1);
+  let h = head('الدخل الإضافي'), g = '';
+  for (const x of list) {
+    const k = x.d.slice(0, 7);
+    if (k !== g) { g = k; h += `<div class="dh"><span>${MONTHS[+k.slice(5) - 1]} ${k.slice(0, 4)}</span><span class="good num">+${kd(list.reduce((t, y) => y.d.slice(0, 7) === k ? t + y.a : t, 0))}</span></div>`; }
+    h += incRow(x, true);
+  }
+  if (!list.length) h += '<div class="empty">ما سجلت دخل إضافي للحين</div>';
+  h += `<div class="btns"><button class="pri gbtn" id="is-add">+ إضافة دخل</button><button class="sec" id="is-types">أنواع الدخل</button></div>`;
+  openSheet(h);
+  $('is-add').addEventListener('click', () => openIncome());
+  $('is-types').addEventListener('click', openIncTypes);
+}
+function openIncTypes() {
+  openSheet(head('أنواع الدخل') + '<div class="set">' + S.incTypes.map(t => `<button class="cr" data-it="${esc(t.id)}"><span class="ie">${esc(t.icon)}</span><span class="nm">${esc(t.name)}</span><span class="chev">‹</span></button>`).join('') +
+    '<button class="addrow" data-it="">+ إضافة نوع</button></div>');
+  $('sheet').querySelector('.set').addEventListener('click', e => { const b = e.target.closest('[data-it]'); if (b) openIncType(b.dataset.it); });
+}
+function openIncType(id) {
+  const ex = S.incTypes.find(t => t.id === id);
+  const t = ex ? {...ex} : {id: uid(), icon: '💰', name: ''};
+  openSheet(head(ex ? 'تعديل نوع' : 'نوع جديد') + txtFld('الاسم', 't-n', t.name, 'مثلاً: إيجار شقة') + fld('الإيموجي', 't-i', t.icon, 'maxlength="4" style="text-align:left;font-size:20px"') + `
+    <div class="btns"><button class="pri" id="t-save">حفظ</button>${ex && S.incTypes.length > 1 ? delBtn('t-del') : ''}</div>`);
+  $('t-save').addEventListener('click', () => {
+    t.name = $('t-n').value.trim(); t.icon = $('t-i').value.trim() || '💰';
+    if (!t.name) { $('t-n').focus(); return toast('اكتب الاسم'); }
+    closeSheet();
+    change(() => { if (ex) Object.assign(ex, t); else S.incTypes.push(t); }, 'تم حفظ ' + t.name);
+  });
+  if ($('t-del')) twoTap($('t-del'), () => {
+    closeSheet();
+    change(() => { S.incTypes = S.incTypes.filter(x => x.id !== id); const o = S.incTypes[S.incTypes.length - 1].id; for (const x of S.incomes) if (x.t === id) x.t = o; }, 'تم حذف ' + ex.name);
+  });
+}
 function openPay(id) {
   const ex = S.methods.find(m => m.id === id);
   const m = ex ? {...ex} : {id: uid(), name: ''};

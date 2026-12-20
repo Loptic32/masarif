@@ -1,5 +1,5 @@
 // غيّر رقم النسخة مع كل تحديث عشان الجوال ياخذ الملفات الجديدة
-const CACHE = 'masarif-v4';
+const CACHE = 'masarif-v5';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
   'fonts/arabic-400.woff2', 'fonts/arabic-500.woff2', 'fonts/arabic-700.woff2',
