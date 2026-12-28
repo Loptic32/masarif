@@ -242,3 +242,7 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .row.inc{background:color-mix(in srgb,var(--g) 9%,transparent)}
 .ie{width:22px;text-align:center;flex:none}
 .cd{position:relative}.idot{position:absolute;top:4px;left:4px;width:7px;height:7px;border-radius:50%;background:var(--g)}
+/* رجوع بين الأوراق */
+#sheet h3 .hh{display:flex;gap:10px;align-items:center}
+#sheet .x.bk{font-size:24px;line-height:1;color:var(--y)}
+#toast{z-index:40}

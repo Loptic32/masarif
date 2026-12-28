@@ -125,7 +125,7 @@ function change(fn, msg, subFn) {
   const snap = JSON.stringify(S);
   fn(); save(); render();
   const sub = subFn ? subFn() : null;
-  toast(msg, () => { S = JSON.parse(snap); save(); render(); toast('تم التراجع'); }, sub && sub.t, sub && sub.bad);
+  toast(msg, () => { S = JSON.parse(snap); save(); render(); if (sheetOpen && curSheet) curSheet(); toast('تم التراجع'); }, sub && sub.t, sub && sub.bad);
 }
 
 /* ---------- tabs ---------- */
@@ -160,7 +160,7 @@ function incRow(x, withDate) {
 }
 document.addEventListener('click', e => {
   const r = e.target.closest('[data-item]'); if (r) return openItem(r.dataset.item);
-  const n = e.target.closest('[data-inc]'); if (n) openIncome(n.dataset.inc);
+  const n = e.target.closest('[data-inc]'); if (n) nav(() => openIncome(n.dataset.inc));
 });
 
 /* ---------- recurring (مصاريف ثابتة) ---------- */
@@ -521,8 +521,8 @@ $('startDay').addEventListener('change', e => {
 const onRow = (id, attr, fn) => $(id).addEventListener('click', e => { if (e.target.closest('.hd')) return; const b = e.target.closest('[' + attr + ']'); if (b) fn(b.getAttribute(attr)); });
 onRow('catList', 'data-cat', id => openCat(id));
 $('catList').addEventListener('click', e => { if (e.target.closest('#catMore')) { catsAll = !catsAll; rPrefs(); } });
-$('incAdd').addEventListener('click', () => openIncome());
-$('incRow').addEventListener('click', openIncomes);
+$('incAdd').addEventListener('click', () => nav(() => openIncome()));
+$('incRow').addEventListener('click', () => nav(openIncomes));
 onRow('preList', 'data-pre', id => openPreset(id));
 onRow('recList', 'data-rec', id => openRec(id));
 onRow('annList', 'data-ann', id => openAnnual(id));
@@ -562,24 +562,36 @@ sortable($('catList'), () => S.cats);
 sortable($('preList'), () => S.presets);
 
 /* ---------- sheet ---------- */
-let sheetOpen = false;
+let sheetOpen = false, curSheet = null, sheetStack = [];
 function openSheet(html) {
   $('sheet').innerHTML = html;
   $('sheet').hidden = $('scrim').hidden = false;
   $('sheet').scrollTop = 0;
-  if (!sheetOpen) { sheetOpen = true; history.pushState({sheet: 1}, ''); }
+  if (!sheetOpen) { sheetOpen = true; sheetStack = []; curSheet = null; history.pushState({sheet: 1}, ''); }
+}
+// يفتح ورقة؛ لو فيه ورقة مفتوحة تنفتح فوقها، وزر الرجوع يرجعك للي قبلها
+function nav(fn) {
+  if (sheetOpen && curSheet) { sheetStack.push(curSheet); history.pushState({sheet: 1}, ''); }
+  fn(); curSheet = fn;
 }
 function closeSheet(fromPop) {
   if (!sheetOpen) return;
-  sheetOpen = false;
+  const n = sheetStack.length + 1;
+  sheetOpen = false; sheetStack = []; curSheet = null;
   $('sheet').hidden = $('scrim').hidden = true;
   $('sheet').innerHTML = '';
-  if (!fromPop) history.back();
+  if (!fromPop) history.go(-n);
 }
-addEventListener('popstate', () => { if (sheetOpen) closeSheet(true); });
+// يرجع للورقة اللي قبل (أو يسكّر لو ما فيه)
+const backSheet = () => sheetStack.length ? history.back() : closeSheet();
+addEventListener('popstate', () => {
+  if (!sheetOpen) return;
+  if (sheetStack.length) { curSheet = sheetStack.pop(); curSheet(); } else closeSheet(true);
+});
 $('scrim').addEventListener('click', () => closeSheet());
-const head = t => `<h3><span>${t}</span><button class="x" data-x aria-label="إغلاق">✕</button></h3>`;
-$('sheet').addEventListener('click', e => { if (e.target.closest('[data-x]')) closeSheet(); });
+const backBtn = () => sheetStack.length ? '<button class="x bk" data-back aria-label="رجوع">›</button>' : '';
+const head = t => `<h3><span class="hh">${backBtn()}<span>${t}</span></span><button class="x" data-x aria-label="إغلاق">✕</button></h3>`;
+$('sheet').addEventListener('click', e => { if (e.target.closest('[data-x]')) closeSheet(); else if (e.target.closest('[data-back]')) history.back(); });
 // زر الحذف يحتاج ضغطتين
 function twoTap(btn, fn) {
   btn.addEventListener('click', () => {
@@ -782,10 +794,10 @@ function openIncome(id) {
     if (!x.a) { $('i-a').focus(); return toast('اكتب مبلغ صحيح'); }
     if (!x.d) return toast('اختار التاريخ');
     if (!ex) x.ts = Date.now();
-    closeSheet();
+    backSheet();
     change(() => { if (ex) Object.assign(ex, x); else S.incomes.push(x); }, 'تم حفظ دخل +' + kd(x.a) + ' — ' + incT(x.t).name);
   });
-  if (ex) twoTap($('i-del'), () => { closeSheet(); change(() => S.incomes = S.incomes.filter(y => y.id !== id), 'تم حذف الدخل'); });
+  if (ex) twoTap($('i-del'), () => { backSheet(); change(() => S.incomes = S.incomes.filter(y => y.id !== id), 'تم حذف الدخل'); });
 }
 function openIncomes() {
   const list = S.incomes.slice().sort((a, b) => a.d === b.d ? (b.ts || 0) - (a.ts || 0) : a.d < b.d ? 1 : -1);
@@ -798,13 +810,13 @@ function openIncomes() {
   if (!list.length) h += '<div class="empty">ما سجلت دخل إضافي للحين</div>';
   h += `<div class="btns"><button class="pri gbtn" id="is-add">+ إضافة دخل</button><button class="sec" id="is-types">أنواع الدخل</button></div>`;
   openSheet(h);
-  $('is-add').addEventListener('click', () => openIncome());
-  $('is-types').addEventListener('click', openIncTypes);
+  $('is-add').addEventListener('click', () => nav(() => openIncome()));
+  $('is-types').addEventListener('click', () => nav(openIncTypes));
 }
 function openIncTypes() {
   openSheet(head('أنواع الدخل') + '<div class="set">' + S.incTypes.map(t => `<button class="cr" data-it="${esc(t.id)}"><span class="ie">${esc(t.icon)}</span><span class="nm">${esc(t.name)}</span><span class="chev">‹</span></button>`).join('') +
     '<button class="addrow" data-it="">+ إضافة نوع</button></div>');
-  $('sheet').querySelector('.set').addEventListener('click', e => { const b = e.target.closest('[data-it]'); if (b) openIncType(b.dataset.it); });
+  $('sheet').querySelector('.set').addEventListener('click', e => { const b = e.target.closest('[data-it]'); if (b) nav(() => openIncType(b.dataset.it)); });
 }
 function openIncType(id) {
   const ex = S.incTypes.find(t => t.id === id);
@@ -814,11 +826,11 @@ function openIncType(id) {
   $('t-save').addEventListener('click', () => {
     t.name = $('t-n').value.trim(); t.icon = $('t-i').value.trim() || '💰';
     if (!t.name) { $('t-n').focus(); return toast('اكتب الاسم'); }
-    closeSheet();
+    backSheet();
     change(() => { if (ex) Object.assign(ex, t); else S.incTypes.push(t); }, 'تم حفظ ' + t.name);
   });
   if ($('t-del')) twoTap($('t-del'), () => {
-    closeSheet();
+    backSheet();
     change(() => { S.incTypes = S.incTypes.filter(x => x.id !== id); const o = S.incTypes[S.incTypes.length - 1].id; for (const x of S.incomes) if (x.t === id) x.t = o; }, 'تم حذف ' + ex.name);
   });
 }
@@ -887,8 +899,8 @@ function openLeft() {
   };
   openSheet(head('شكثر باقي لك؟') + sec('w', 'هالأسبوع') + sec('m', 'هالشهر') + '<p class="muted" style="margin-top:10px">اضغط على أي فئة عشان تشوف تفاصيلها</p>');
 }
-$('wk').addEventListener('click', openLeft);
-$('wk').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLeft(); } });
+$('wk').addEventListener('click', () => nav(openLeft));
+$('wk').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); nav(openLeft); } });
 
 // يطلع مرة وحدة أول ما يفتح التطبيق بأسبوع جديد (الأسبوع يبدأ السبت)
 function checkWeekSum() {
@@ -897,7 +909,7 @@ function checkWeekSum() {
   const first = S.sumSeen < ws;
   S.sumSeen = ws; save();
   const p = addDays(cw, -7);
-  if (first && !sheetOpen && S.items.some(i => i.d >= ymd(p) && i.d <= ymd(addDays(p, 6)))) openWeekSum(p);
+  if (first && !sheetOpen && S.items.some(i => i.d >= ymd(p) && i.d <= ymd(addDays(p, 6)))) nav(() => openWeekSum(p));
 }
 function openWeekSum(ws) {
   const we = addDays(ws, 6), from = ymd(ws), to = ymd(we);
@@ -943,7 +955,7 @@ function openCatPage(id) {
   const cur = per(0), prev = per(-1);
   let chg = '';
   if (prev > 0) { const pct = Math.round((cur - prev) / prev * 100); chg = pct < 0 ? `<div class="chg good">↓ ${-pct}%</div>` : pct > 0 ? `<div class="chg over">↑ ${pct}%</div>` : '<div class="chg muted">=</div>'; }
-  let h = `<h3><span class="d"><i class="dot" style="--c:${esc(c.color)}"></i>${esc(c.name)}</span><button class="x" data-x aria-label="إغلاق">✕</button></h3>
+  let h = `<h3><span class="d">${backBtn()}<i class="dot" style="--c:${esc(c.color)}"></i>${esc(c.name)}</span><button class="x" data-x aria-label="إغلاق">✕</button></h3>
     <div class="duo"><div><div class="muted">هالشهر</div><b class="num">${kd(cur)}</b></div><div><div class="muted">الشهر اللي قبل</div><b class="num">${kd(prev)}</b></div>${chg}</div>`;
   if (c.type === 'w') {
     const cw = wkStart(todayD()); let t = 0, n = 0;
@@ -976,10 +988,10 @@ function openCatPage(id) {
   });
 }
 $('stats').addEventListener('click', e => {
-  const b = e.target.closest('[data-catp]'); if (b) return openCatPage(b.dataset.catp);
-  const w = e.target.closest('[data-wsum]'); if (w) openWeekSum(parseD(w.dataset.wsum));
+  const b = e.target.closest('[data-catp]'); if (b) return nav(() => openCatPage(b.dataset.catp));
+  const w = e.target.closest('[data-wsum]'); if (w) nav(() => openWeekSum(parseD(w.dataset.wsum)));
 });
-$('sheet').addEventListener('click', e => { const b = e.target.closest('[data-catp]'); if (b) openCatPage(b.dataset.catp); });
+$('sheet').addEventListener('click', e => { const b = e.target.closest('[data-catp]'); if (b) nav(() => openCatPage(b.dataset.catp)); });
 
 /* ---------- start ---------- */
 // لو انفتح التطبيق بعد منتصف الليل، يحدث "اليوم"
