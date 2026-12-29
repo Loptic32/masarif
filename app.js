@@ -23,8 +23,10 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const WEEKS_PER_MONTH = 30.44 / 7;
 
 // يقبل الأرقام العربية والفاصلة العربية، ويجمع لو انكتب 2.5+1.25
+// 1,250.500 فيها فاصلتين: الأخيرة للفلوس، واللي قبلها للألوف. و3,250 بروحها يعني 3 دنانير و250 فلس
 function parseAmt(s) {
   s = String(s ?? '').replace(/[٠-٩]/g, c => c.charCodeAt(0) - 1632).replace(/[۰-۹]/g, c => c.charCodeAt(0) - 1776)
+    .replace(/[\d.,٫،]+/g, x => /^\d{1,3}([.,٫،]\d{3})+[.,٫،]\d+$/.test(x) ? x.replace(/[.,٫،](?=.*[.,٫،])/g, '') : x)
     .replace(/[٫,،]/g, '.').replace(/[−–]/g, '-').replace(/[^\d.+-]/g, '');
   const parts = s.match(/[+-]?[^+-]+/g) || [];
   let t = 0;
@@ -1011,5 +1013,23 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !s
 addEventListener('storage', e => { if (e.key === KEY) { try { const n = migrate(JSON.parse(e.newValue)); if (n) { S = n; render(); } } catch (er) {} } });
 go('add');
 checkWeekSum();
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+/* ---------- التحديث ---------- */
+// النسخة الجديدة تنزل بروحها، ويطلع زر «حدّث» تحت. ما يتغير شي لين ينضغط
+if ('serviceWorker' in navigator && isSecureContext) {
+  const sw = navigator.serviceWorker, upd = $('upd');
+  let reg = null, asked = false, last = Date.now();
+  const show = () => { upd.hidden = !(reg && reg.waiting && sw.controller); };
+  const follow = w => { if (w) w.addEventListener('statechange', show); };
+  sw.register('sw.js').then(r => { reg = r; follow(r.installing); r.addEventListener('updatefound', () => follow(r.installing)); show(); }).catch(() => {});
+  sw.addEventListener('controllerchange', () => { if (asked) location.reload(); else show(); });
+  upd.addEventListener('click', () => {
+    if (asked) return;
+    asked = true; upd.lastElementChild.textContent = 'لحظة…';
+    if (!reg.waiting) return location.reload();
+    reg.waiting.postMessage('update'); setTimeout(() => location.reload(), 6000);
+  });
+  // التطبيق يتم مفتوح أيام، فيشيّك كل ما ترجع له، مو أكثر من مرة كل 10 دقايق
+  document.addEventListener('visibilitychange', () => { if (reg && !document.hidden && Date.now() - last > 6e5) { last = Date.now(); reg.update().catch(() => {}); } });
+}
 }
