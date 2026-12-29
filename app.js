@@ -15,6 +15,7 @@ const DAYS = ['الأحد','الاثنين','الثلاثاء','الأربعاء
 const MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
 const fmtDay = d => DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()];
 const fmtDM = d => d.getDate() + ' ' + MONTHS[d.getMonth()];
+const fmtFull = s => { const d = parseD(s); return d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear(); };
 const fmtMonth = d => MONTHS[d.getMonth()] + ' ' + d.getFullYear();
 const kd = f => (f / 1000).toLocaleString('en-US', {minimumFractionDigits: 3, maximumFractionDigits: 3});
 const K = f => '<span class="num">' + kd(f) + '</span>';
@@ -55,6 +56,7 @@ function migrate(s) {
   s.listMode = s.listMode === 'list' ? 'list' : 'cal';
   s.incomes = Array.isArray(s.incomes) ? s.incomes : [];
   s.incTypes = Array.isArray(s.incTypes) && s.incTypes.length ? s.incTypes : [['bonus','💼','بونص'],['gift','🎁','هدية'],['sale','🏷️','بيع'],['trans','💸','تحويل وصلني'],['other','➕','ثاني']].map(([id, icon, name]) => ({id, icon, name}));
+  if (typeof s.lastBackup !== 'string') s.lastBackup = ymd(todayD());
   if (typeof s.sumSeen !== 'string') s.sumSeen = ymd(wkStart(todayD()));
   return s;
 }
@@ -220,6 +222,10 @@ function rAdd() {
     wk.innerHTML = `<span>صرفت هالأسبوع ${K(sumBy(from, to))}</span><span class="sp"></span><span class="tap" aria-hidden="true">‹</span>`;
   }
   rPend();
+  // تنبيه النسخة الاحتياطية: يطلع من بداية الشهر (يوم الراتب) لين ينزّل نسخة
+  const needB = S.items.length > 0 && S.lastBackup < ymd(perStart(todayD()));
+  $('bkb').hidden = !needB;
+  if (needB) $('bkbSub').textContent = 'آخر نسخة: ' + fmtDM(parseD(S.lastBackup)) + ' · اضغط هني';
   $('paym').innerHTML = payChips(S.lastP);
   $('paym').hidden = S.methods.length < 2;
   $('cats').innerHTML = catTiles();
@@ -853,6 +859,7 @@ function openPay(id) {
 function openBackup() {
   const data = JSON.stringify(S);
   openSheet(head('نسخة احتياطية') + `
+    <div class="lastb">آخر نسخة نزلتها: <b id="b-last">${esc(fmtFull(S.lastBackup))}</b></div>
     <p>عندك ${S.items.length} مصروف محفوظ. احفظ النسخة بمكان آمن (الواتساب، الملاحظات، أو Google Drive).</p>
     <div class="btns" style="margin-top:0"><button class="pri" id="b-share">مشاركة / حفظ ملف</button><button class="sec" id="b-copy">نسخ كنص</button></div>
     <div class="lbl" style="margin-top:18px">استرجاع نسخة</div>
@@ -860,23 +867,27 @@ function openBackup() {
     <textarea id="b-txt" placeholder="الصق النص هني…" aria-label="نص النسخة"></textarea>
     <div class="btns"><button class="sec" id="b-paste">استرجاع من النص</button><label class="sec filebtn" style="flex:1;padding:12px;border-radius:12px;font-weight:700;text-align:center">من ملف<input type="file" id="b-file" accept=".json,application/json,text/plain"></label></div>`);
   const name = 'masarif-' + today() + '.json';
+  // يسجل إنه نزّل نسخة عشان يختفي التنبيه لين الشهر الجاي
+  const mark = () => { S.lastBackup = today(); save(); render(); if ($('b-last')) $('b-last').textContent = fmtFull(S.lastBackup); };
   $('b-share').addEventListener('click', async () => {
     const file = new File([data], name, {type: 'application/json'});
     try {
-      if (navigator.canShare && navigator.canShare({files: [file]})) { await navigator.share({files: [file], title: 'نسخة مصاريفي'}); return; }
+      if (navigator.canShare && navigator.canShare({files: [file]})) { await navigator.share({files: [file], title: 'نسخة مصاريفي'}); mark(); return; }
     } catch (e) { if (e.name === 'AbortError') return; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    toast('تم تنزيل الملف');
+    mark(); toast('تم تنزيل الملف');
   });
   $('b-copy').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(data); toast('تم النسخ، الصقه بالواتساب أو الملاحظات'); }
     catch (e) { $('b-txt').value = data; $('b-txt').select(); toast('انسخ النص من المربع'); }
+    mark();
   });
   const restore = txt => {
     let n; try { n = migrate(JSON.parse(txt.trim())); } catch (e) { return toast('النص مو صحيح'); }
     if (!n) return toast('هذي مو نسخة من مصاريفي');
     closeSheet();
+    n.lastBackup = today();
     change(() => { S = n; }, 'تم الاسترجاع (' + n.items.length + ' مصروف)');
   };
   twoTap($('b-paste'), () => restore($('b-txt').value));
@@ -900,6 +911,7 @@ function openLeft() {
   openSheet(head('شكثر باقي لك؟') + sec('w', 'هالأسبوع') + sec('m', 'هالشهر') + '<p class="muted" style="margin-top:10px">اضغط على أي فئة عشان تشوف تفاصيلها</p>');
 }
 $('wk').addEventListener('click', () => nav(openLeft));
+$('bkb').addEventListener('click', () => nav(openBackup));
 $('wk').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); nav(openLeft); } });
 
 // يطلع مرة وحدة أول ما يفتح التطبيق بأسبوع جديد (الأسبوع يبدأ السبت)

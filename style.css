@@ -246,3 +246,9 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 #sheet h3 .hh{display:flex;gap:10px;align-items:center}
 #sheet .x.bk{font-size:24px;line-height:1;color:var(--y)}
 #toast{z-index:40}
+
+/* تنبيه النسخة الاحتياطية */
+.bkb{display:flex;align-items:center;gap:10px;width:100%;text-align:start;background:var(--s1);background:color-mix(in srgb,var(--y) 16%,var(--s1));box-shadow:inset 0 0 0 1.5px var(--y);border-radius:14px;padding:9px 12px;margin-bottom:10px;min-height:52px}
+.bkb .bi{font-size:20px}.bkb .bt{flex:1;display:flex;flex-direction:column;line-height:1.35}
+.bkb .bt b{font-size:14.5px;color:var(--y)}.bkb .bt span{font-size:12.5px;color:var(--mut)}
+.lastb{background:var(--s3);border-radius:12px;padding:9px 12px;margin-bottom:8px;font-size:14px;color:var(--mut)}.lastb b{color:var(--ink)}
